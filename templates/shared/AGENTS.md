@@ -20,7 +20,7 @@ Guide for people and agents working in this repo. Scaffolded by agent-kit.
 
 | Command                                         | Does                                                                                      |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `./.agent/init.sh`                              | From a fresh clone: install, start the database and both dev servers, wait for `/healthz` |
+| `./.agent/init.sh`                              | From a fresh clone or worktree: install, write `.env`, start both dev servers, wait for `/healthz` |
 | `pnpm dev`                                      | Start web (http://127.0.0.1:3000) and api (http://127.0.0.1:3001)                         |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format`  | Type checks, Oxlint, oxfmt (write)                                                        |
 | `pnpm test`                                     | Unit tests (Rstest)                                                                       |
@@ -40,6 +40,7 @@ API docs: http://127.0.0.1:3001/docs (Scalar) and `/openapi.json`.
 - **UI:** components come from `@/components/ui/*`, wrappers around the headless library described in `.agent/COMPONENTS.md` (where its docs are and how it's styled). Need another component? Add a wrapper there, following that file. Style with Tailwind utilities on the token names (`bg-paper`, `text-muted`, `rounded-card`) and the components' state attributes (`data-pressed:`, `data-open:`); there is no Tailwind palette, no raw values and no `dark:` variant (colours are `light-dark()` tokens). Shared app pieces (`Card`, `EmptyState`) live in `src/components`; reuse them rather than repeating their classes. Name every control. Read `.agent/DESIGN.md` first.
 - **Copy:** user-facing text goes through `t()`; add the key to `en.ts` and `ms.ts`.
 - **Database:** Kysely, no ORM. Add a migration file and list it in the migrations map; migrations run on boot.
+- **Worktrees:** each git worktree has its own `.env`, written by `scripts/env.ts` on first run: its own database on the shared server and its own ports. Don't copy `.env` between checkouts or point a worktree at another checkout's database.
 
 ## Agent team files (`.agent/`)
 

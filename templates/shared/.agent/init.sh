@@ -5,7 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[[ -f .env ]] || cp .env.example .env
+# A new worktree gets its own .env: its own database on the shared server, its own ports.
+node scripts/env.ts
 set -a; source .env; set +a
 API="http://${HOST:-127.0.0.1}:${PORT:-3001}"
 

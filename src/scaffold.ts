@@ -93,12 +93,18 @@ function recordBrief(o: Options): void {
   );
 }
 
-/** .env from .env.example, pointed at the caller's Postgres when DATABASE_URL is set. */
+/**
+ * .env from .env.example, pointed at the caller's Postgres server when DATABASE_URL is
+ * set. Projects share that server, so each gets its own database on it, named after it.
+ */
 function writeEnv(o: Options): void {
-  const url = process.env.DATABASE_URL;
   const key = dbEnvVar(o);
   let env = readFileSync(join(o.dir, '.env.example'), 'utf8');
-  if (url && key) env = env.replace(new RegExp(`^${key}=.*$`, 'm'), () => `${key}=${url}`);
+  if (process.env.DATABASE_URL && key) {
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = `/${o.name}`;
+    env = env.replace(new RegExp(`^${key}=.*$`, 'm'), () => `${key}=${url.href}`);
+  }
   writeFileSync(join(o.dir, '.env'), env);
 }
 

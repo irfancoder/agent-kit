@@ -10,6 +10,8 @@ export function layers(o: Options): string[] {
     join(KIT_DIR, 'templates/shared'),
     join(KIT_DIR, 'templates', stack, 'base'),
     ...(db ? [join(KIT_DIR, 'templates', stack, `db-${db}`)] : []),
+    // Files every Postgres variant shares, whichever stack it's on.
+    ...(dbEnvVar(o) ? [join(KIT_DIR, 'templates/postgres')] : []),
     join(KIT_DIR, 'templates/ui', o.ui ?? ''),
   ];
 }

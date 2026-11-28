@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/check-env.ts && node scripts/db-setup.ts && wrangler dev --env-file ../../.env --ip 127.0.0.1 --port ${PORT:-3001}",
+    "dev": "node scripts/check-env.ts && node scripts/pg-db.ts CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE && set -a && . ../../.env && set +a && wrangler dev --env-file ../../.env --ip 127.0.0.1 --port ${PORT:-3001}",
     "typecheck": "tsc -p tsconfig.json",
     "test": "rstest run"
   },

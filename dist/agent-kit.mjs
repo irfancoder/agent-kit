@@ -179,6 +179,8 @@ function layers(o) {
     join2(KIT_DIR, "templates/shared"),
     join2(KIT_DIR, "templates", stack, "base"),
     ...db ? [join2(KIT_DIR, "templates", stack, `db-${db}`)] : [],
+    // Files every Postgres variant shares, whichever stack it's on.
+    ...dbEnvVar(o) ? [join2(KIT_DIR, "templates/postgres")] : [],
     join2(KIT_DIR, "templates/ui", o.ui ?? "")
   ];
 }
@@ -317,10 +319,13 @@ ${o.brief}`
   );
 }
 function writeEnv(o) {
-  const url = process.env.DATABASE_URL;
   const key = dbEnvVar(o);
   let env = readFileSync4(join3(o.dir, ".env.example"), "utf8");
-  if (url && key) env = env.replace(new RegExp(`^${key}=.*$`, "m"), () => `${key}=${url}`);
+  if (process.env.DATABASE_URL && key) {
+    const url = new URL(process.env.DATABASE_URL);
+    url.pathname = `/${o.name}`;
+    env = env.replace(new RegExp(`^${key}=.*$`, "m"), () => `${key}=${url.href}`);
+  }
   writeFileSync(join3(o.dir, ".env"), env);
 }
 function scaffold(o) {

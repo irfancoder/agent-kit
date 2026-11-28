@@ -45,7 +45,7 @@ Every machine or bot environment that runs it needs:
 | pnpm | 12 | Fetches and runs the CLI; workspaces and the catalog in projects |
 | git | any recent | pnpm fetches the CLI with it; it makes the project's first commit |
 | gh | signed in (only for `--github`) | Creates the project's private repo and its first issue |
-| Postgres | a URL in `DATABASE_URL` (not for `node-sqlite` or `--db d1`) | The project's database. You provide it: a local install, a container or a hosted database. Its role needs `CREATEDB`, for the e2e database. Required with `--github`, since the first push runs e2e |
+| Postgres | a URL in `DATABASE_URL` (not for `node-sqlite` or `--db d1`) | One server you run, shared by every project and worktree: a local install or a hosted database. Each gets its own database on it, created on first use, so the role needs `CREATEDB`. The database name in the URL is ignored. Required with `--github`, since the first push runs e2e |
 | Claude Code | signed in with `claude` | Records e2e agent steps, on your Claude Max plan |
 
 **In Rakazo,** add two skills to the bot's skill list:
@@ -117,7 +117,8 @@ of asking. It:
    `DATABASE_URL`);
 2. copies the template, putting your name and title in place of the `kitapp` /
    `Kit App` placeholders;
-3. creates `.env` from `.env.example` (pointing it at `DATABASE_URL` when that's set),
+3. creates `.env` from `.env.example` (pointing it at the `DATABASE_URL` server when that's set,
+   with a database named after the project),
    writes the brief if you gave one, and installs
    dependencies;
 4. makes one commit, `chore: scaffold via agent-kit <version>`, on `main`, through the
@@ -150,10 +151,23 @@ running; e2e runs use a fresh file in a temp dir. agent-kit never starts a Postg
 Postgres variants read its URL from `.env`:
 `DATABASE_URL` for `node-postgres`,
 `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` for `--db hyperdrive`, where
-Wrangler requires a password in the URL. The e2e tests drop and recreate `<database>_e2e` on the same server on each run.
+Wrangler requires a password in the URL. The dev script creates that database if it's
+missing, and the e2e tests drop and recreate `<database>_e2e` on the same server on each run.
 
 Ports are set in `.env` (`WEB_PORT`, `PORT`). Change them there if 3000 or 3001 are
 taken, and keep `API_URL` in step.
+
+### In git worktrees
+
+Several worktrees of a project can run at once, each with its own dev servers and e2e
+runs (Herdr's layout, `~/.herdr/worktrees/<repo>/<branch>`, or any other). The first time
+a worktree runs `init.sh`, `pnpm dev` or the pre-push hook, `scripts/env.ts` writes its
+`.env`: a copy of the main checkout's, pointing at the same Postgres server but at the
+worktree's own database (`<database>_<worktree folder>`, for example
+`kedai-stock_feat_f_012`), with free ports for `PORT` and `WEB_PORT`. It never changes an
+existing `.env`. SQLite and D1 keep their data inside the worktree already. The
+worktree's databases stay on the server when you remove it; drop them by hand if you
+want the space back.
 
 The e2e tests drive a real browser. Install it once per machine:
 
@@ -311,8 +325,9 @@ to add a component.
 - **`init.sh` says the api didn't answer:** read `.agent/logs/dev.log`. The usual causes
   are a port already in use (change it in `.env`) or a database URL in `.env` that
   doesn't reach a running Postgres.
-- **e2e fails with `permission denied to create database`:** the role in the database
-  URL needs `CREATEDB`, since each run recreates `<database>_e2e`.
+- **dev or e2e fails with `permission denied to create database`:** the role in the
+  database URL needs `CREATEDB`: each checkout's database is created on first use, and
+  each e2e run recreates `<database>_e2e`.
 - **pnpm refuses a version as too new:** pnpm 12 won't install anything published in the
   last 24 hours. Pin the release before it in the catalog.
 - **pre-push fails with `REPLAY_STALE`:** a flow changed under a recorded agent step.
@@ -332,6 +347,7 @@ The kit itself:
 | `templates/shared/` | Files every variant gets. `_gitignore` becomes `.gitignore`, since packing drops `.gitignore` files |
 | `templates/node/base/` and `db-*/` | The Fastify api and e2e serve script, plus the files for each database (`node-postgres`, `node-sqlite`) |
 | `templates/hono-cloudflare/base/` and `db-*/` | The Hono api, plus the files for each database |
+| `templates/postgres/` | Files every Postgres variant shares (`pg-db.ts`, which creates each checkout's database) |
 | `templates/ui/base-ui/`, `templates/ui/ui-sdk/` | Each component library's `ui.json` (its packages, catalog versions and Renovate rule, merged in by the CLI), `global.css`, `components/ui` wrappers and `.agent/COMPONENTS.md` |
 | `SKILL.md` | The agent-kit skill: asks for the brief and choices, then runs the CLI |
 | `test/selftest.ts` | `pnpm test`: builds the CLI and scaffolds every variant with it |
