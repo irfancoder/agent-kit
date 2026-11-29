@@ -44,8 +44,8 @@ From the brief, propose:
   | `--ui base-ui` | The default: [Base UI](https://base-ui.com), stable |
   | `--ui ui-sdk` | Only if the owner asks for it: [ui-sdk](https://ui-sdk.dev), in beta and changing quickly |
 
-- **Where:** the folder (default `~/projects/<name>`) and the GitHub owner (default: the
-  signed-in `gh` user). The repo is always private.
+- **Where:** the folder (default `~/workspace/<name>`, homenix's folder for repos) and
+  the GitHub owner (default: the signed-in `gh` user). The repo is always private.
 
 Show the choices in one short message, including the component library (Base UI unless
 they say otherwise), and ask the owner to confirm or change them. Don't
@@ -64,7 +64,7 @@ pnpm --config.dlx-cache-max-age=0 dlx "github:irfancoder/agent-kit#${AGENT_KIT_R
 AGENT_KIT_BRIEF
 ```
 
-- `<folder>` is where the project goes (`~/projects/<name>` unless the owner chose
+- `<folder>` is where the project goes (`~/workspace/<name>` unless the owner chose
   another).
 - `#semver:^0` runs the newest `v0.x` release. `--config.dlx-cache-max-age=0` makes pnpm
   look the release up each time instead of reusing a copy from an earlier run.

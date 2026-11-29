@@ -1,9 +1,15 @@
 # agent-kit
 
 IRFANCODER's project template and scaffold command. One command starts a new project in
-Irfan's standard stack, with everything a Rakazo agent team (Lead, Planner, Builder,
-Evaluator) needs to build it on its own: the app skeleton, git hooks that check every
-commit and push, e2e tests, and the `.agent/` files the bots coordinate through.
+Irfan's standard stack, with everything an agent team (Lead, Planner, Builder, Reviewer)
+needs to build it on its own: the app skeleton, git hooks that check every commit and
+push, e2e tests, and the `.agent/` files the team coordinates through.
+
+agent-kit is built for **homenix**, Irfan's NixOS home server. homenix provisions the
+tools below, the shared Postgres and the skills, and runs the agent teams in Herdr:
+`team` (you hand the lead each ticket) and `crew` (it runs a goal to DONE on its own).
+A project carries no agent tooling of its own: no scripts that drive agents, only the
+code, its checks and the `.agent/` files.
 
 Everything here is built from each open-source tool's own documentation. It doesn't use,
 copy or link to any MOF code or assets.
@@ -12,7 +18,7 @@ copy or link to any MOF code or assets.
 
 - [Setting it up](#setting-it-up)
 - [Start a project](#start-a-project)
-  - [With a bot: the agent-kit skill](#with-a-bot-the-agent-kit-skill)
+  - [With Claude Code: the agent-kit skill](#with-claude-code-the-agent-kit-skill)
   - [From the command line](#from-the-command-line)
 - [Run it](#run-it)
 - [A project's life with an agent team](#a-projects-life-with-an-agent-team)
@@ -37,7 +43,7 @@ pnpm look that tag up every time; without it, pnpm reuses the version it fetched
 earlier run (for a day by default) and you miss new releases. Pin an exact tag
 (`#v0.1.0`) for a repeatable run, or a branch to try a change before it's released.
 
-Every machine or bot environment that runs it needs:
+homenix provisions everything it needs. Another machine needs:
 
 | Tool | Version | Why |
 | --- | --- | --- |
@@ -48,34 +54,34 @@ Every machine or bot environment that runs it needs:
 | Postgres | homenix's shared server (not for `node-sqlite` or `--db d1`) | One server for every project and worktree: `postgres://dev:dev@127.0.0.1:5432`, the `dev` role homenix provisions. Each checkout gets its own database on it, created on first use, so the role needs `CREATEDB`. Set `DATABASE_URL` to use another server; its database name is ignored |
 | Claude Code | signed in with `claude` | Records e2e agent steps, on your Claude Max plan |
 
-**In Rakazo,** add two skills to the bot's skill list:
+Two skills, which homenix installs in `~/.claude/skills`:
 
-| Skill | Copy |
+| Skill | What |
 | --- | --- |
-| `agent-kit` | `SKILL.md` from this repo. It only holds instructions, and runs the CLI with `pnpm dlx`. Recopy it only when `SKILL.md` itself changes |
-| `impeccable` | `.claude/skills/impeccable` from [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0). agent-kit's steps are written for **v4.11.1** (tag `skill-v4.11.1`, commit `2fc5e14`); install that version. The design ticket and every design review use it |
+| `agent-kit` | `SKILL.md` from this repo. It only holds instructions, and runs the CLI with `pnpm dlx`. Update it only when `SKILL.md` itself changes |
+| `impeccable` | `.claude/skills/impeccable` from [pbakaus/impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0). agent-kit's steps are written for **v4.11.1** (tag `skill-v4.11.1`, commit `2fc5e14`). The design ticket and every design review use it |
 
-**On your own machine,** install impeccable yourself if you want design runs locally:
+**On another machine,** install impeccable yourself if you want design runs there:
 
 ```bash
 npx impeccable@4.11.1 install --providers=claude --global --no-hooks
 ```
 
-`--no-hooks` leaves out its edit-time hook (see `FINDINGS.md`); the Evaluator's reviews
+`--no-hooks` leaves out its edit-time hook (see `FINDINGS.md`); the Reviewer's reviews
 run the same checks.
 
 ## Start a project
 
-### With a bot: the agent-kit skill
+### With Claude Code: the agent-kit skill
 
-Ask the bot to start a project ("kick off a new project", or invoke the `agent-kit`
-skill). The bot:
+Ask Claude Code on homenix to start a project ("kick off a new project", or invoke the
+`agent-kit` skill). It:
 
 1. **asks for your brief**, in your own words, and keeps it word for word;
 2. **proposes** a name, a title and a variant (with a one-line reason), where the
    component library (Base UI unless you ask for ui-sdk), where the project goes (default
-   `~/projects/<name>`) and the GitHub owner, then **waits for you to confirm or change
-   them**;
+   `~/workspace/<name>`, homenix's folder for repos) and the GitHub owner, then **waits for
+   you to confirm or change them**;
 3. **runs the CLI** with `--github`, passing your brief through stdin. The CLI:
    - checks the machine;
    - scaffolds the project, with your brief in `.agent/BRIEF.md` in its first commit;
@@ -91,7 +97,7 @@ From there the team takes over (see
 Run it in a terminal and it asks for anything you don't pass as a flag:
 
 ```bash
-pnpm --config.dlx-cache-max-age=0 dlx github:irfancoder/agent-kit#semver:^0 ~/projects/kedai-stock
+pnpm --config.dlx-cache-max-age=0 dlx github:irfancoder/agent-kit#semver:^0 ~/workspace/kedai-stock
 ```
 
 ```text
@@ -110,7 +116,7 @@ agent-kit [dir] [options]
   -y, --yes                Don't ask: use the defaults for anything not given
 ```
 
-With `--yes`, or when nobody is at a terminal (a bot, CI), it uses the defaults instead
+With `--yes`, or when nobody is at a terminal (an agent, CI), it uses the defaults instead
 of asking. It:
 1. checks the machine and stops before creating anything if it isn't ready (wrong Node
    or pnpm, or a taken folder or repo name);
@@ -185,8 +191,10 @@ pnpm --dir packages/e2e exec e2e-web install chromium
 
 ## A project's life with an agent team
 
-The scaffold gives the team a skeleton; the bots fill it in. `AGENTS.md` in the project
-holds the full rules. In short:
+The scaffold gives the team a skeleton; the agents fill it in. On homenix that's `crew`
+or `team`, which bring their own tooling (status, pausing, role checks); the project
+only holds the files they work through. `AGENTS.md` in the project holds the full rules.
+In short:
 
 1. **Brief.** The Lead pastes your brief, word for word, into `.agent/BRIEF.md`.
 2. **Plan.** The Planner writes `.agent/GOAL.md` (then frozen), `.agent/SPEC.md` and
@@ -199,13 +207,12 @@ holds the full rules. In short:
 4. **Build.** The Builder works on one feature per short-lived branch (`feat/F-012`) and
    opens a PR. A change to the api starts in `packages/contracts`, and each feature gets an
    e2e test.
-5. **Review.** The Evaluator checks the PR against the feature's steps,
+5. **Review.** The Reviewer checks the PR against the feature's steps,
    the design review in `.agent/DESIGN.md` and
-   `.agent/SECURITY_CHECKLIST.md`. Only the Evaluator flips
+   `.agent/SECURITY_CHECKLIST.md`. Only the Reviewer flips
    a feature's `passes`.
 6. **Track.** Each run appends one line to `.agent/PROGRESS.md`, and decisions go in
-   `.agent/DECISIONS.md`. The Lead sets `.agent/STATUS` (`RUNNING`, `PAUSED_LIMIT`, `DONE`
-   or `BLOCKED`).
+   `.agent/DECISIONS.md`. The Lead sets `.agent/STATUS` (`RUNNING`, `DONE` or `BLOCKED`).
 
 The hooks are the guard rails, and nobody skips them (`--no-verify` is against the rules):
 
@@ -265,7 +272,7 @@ are in the project's `.agent/DESIGN.md` ("Setting the look"), and they use
    records the system it built in `apps/web/DESIGN.md`;
 4. `/impeccable audit` and `/impeccable critique` check the result in light and dark.
 
-From then on, every UI ticket follows `apps/web/DESIGN.md`, and the Evaluator reviews
+From then on, every UI ticket follows `apps/web/DESIGN.md`, and the Reviewer reviews
 each one with `audit` and `critique` against the bar in `.agent/DESIGN.md`.
 
 How it fits together:
@@ -280,10 +287,10 @@ How it fits together:
   choice is saved.
 
 impeccable isn't part of agent-kit or of any project: it's a skill of the environment,
-installed in Rakazo's skill list (or `~/.claude/skills` on your own machine). Its
-commands and the records it writes change between versions, so move Rakazo to a newer
-impeccable on purpose, as you would bump a dependency. Try a design run on a scratch
-project first, then update the version above.
+which homenix installs (pinned) in `~/.claude/skills`. Its commands and the records it
+writes change between versions, so move homenix to a newer impeccable on purpose, as you
+would bump a dependency. Try a design run on a scratch project first, then update the
+version above and homenix's pin together.
 
 ## Variants
 

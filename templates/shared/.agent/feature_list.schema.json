@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "feature_list.schema.json",
   "title": "Feature list",
-  "description": "Created by the Planner. Only the Evaluator flips passes. Items are never deleted or reworded.",
+  "description": "Created by the Planner. Only the Reviewer flips passes. Items are never deleted or reworded.",
   "type": "array",
   "items": {
     "type": "object",

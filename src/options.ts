@@ -23,7 +23,7 @@ Creates a project in IRFANCODER's stack, ready for an agent team.
   -h, --help               Show this
 
 [dir] defaults to ./<name>. Anything not given is asked for, unless --yes is set or
-nobody is at a terminal (a bot, CI). The last lines printed are PROJECT_DIR=,
+nobody is at a terminal (an agent, CI). The last lines printed are PROJECT_DIR=,
 PROJECT_REPO= and PROJECT_ISSUE=.`;
 
 /**

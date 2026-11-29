@@ -20,7 +20,7 @@ const Feature = v.strictObject({
   kind: v.picklist(['feature', 'design-polish']),
 });
 const FeatureList = v.array(Feature);
-const Status = v.picklist(['RUNNING', 'PAUSED_LIMIT', 'DONE', 'BLOCKED']);
+const Status = v.picklist(['RUNNING', 'DONE', 'BLOCKED']);
 
 const problems: string[] = [];
 
