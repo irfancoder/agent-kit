@@ -6,8 +6,6 @@ import { fileURLToPath } from 'node:url';
 /** The kit's root: the folder holding package.json, templates/ and dist/. */
 export const KIT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const KIT_VERSION: string = JSON.parse(readFileSync(join(KIT_DIR, 'package.json'), 'utf8')).version;
-/** The e2e replay cache, relative to a project. It's keyed by fixed ids, so it keeps the placeholders. */
-export const E2E_CACHE = join('packages', 'e2e', '.e2e', 'cache');
 
 export class KitError extends Error {}
 

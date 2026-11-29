@@ -14,5 +14,5 @@
     "import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
     "import/no-named-as-default-member": "off"
   },
-  "ignorePatterns": ["**/dist/**", "**/routeTree.gen.ts", "**/.e2e/**", "**/node_modules/**"]
+  "ignorePatterns": ["**/dist/**", "**/routeTree.gen.ts", "**/test-results/**", "**/playwright-report/**", "**/node_modules/**"]
 }

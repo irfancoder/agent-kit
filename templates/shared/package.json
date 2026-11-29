@@ -11,6 +11,7 @@
     "format:check": "oxfmt --check",
     "test": "turbo run test",
     "e2e": "pnpm --filter @kitapp/e2e e2e",
+    "e2e:smoke": "pnpm --filter @kitapp/e2e e2e:smoke",
     "prepare": "lefthook install",
     "check:agent": "node scripts/check-agent-state.ts"
   },

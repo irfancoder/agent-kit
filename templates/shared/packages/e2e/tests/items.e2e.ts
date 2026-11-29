@@ -1,13 +1,13 @@
-import { expect, test, unique } from 'e2e';
+import { expect, test } from '@playwright/test';
 
-test('a user adds an item and sees it in the list', async ({ app, agent, screen }) => {
-  await app.open('/');
-  await expect(screen.getByRole('heading', { name: 'Items' })).toBeVisible();
+test('a user adds an item and sees it in the list', { tag: '@smoke' }, async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Items', exact: true })).toBeVisible();
 
   const name = `Groceries ${Date.now()}`;
-  // agent.act gets through the flow; the expect assertions below decide pass or fail.
-  await agent.act('add an item named {name}', { params: { name: unique(name) } });
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Add item', exact: true }).click();
 
-  await expect(screen.getByRole('list', { name: 'Items' })).toContainText(name);
-  await expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('');
+  await expect(page.getByRole('list', { name: 'Items', exact: true })).toContainText(name);
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('');
 });

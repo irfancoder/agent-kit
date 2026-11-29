@@ -53,7 +53,6 @@ homenix provisions everything it needs. Another machine needs:
 | git | any recent | pnpm fetches the CLI with it; it makes the project's first commit |
 | gh | signed in (only for `--github`) | Creates the project's private repo and its first issue |
 | Postgres | homenix's shared server (not for `node-sqlite` or `--db d1`) | One server for every project and worktree: `postgres://dev:dev@127.0.0.1:5432`, the `dev` role homenix provisions. Each checkout gets its own database on it, created on first use, so the role needs `CREATEDB`. Set `DATABASE_URL` to use another server; its database name is ignored |
-| Claude Code | signed in with `claude` | Records e2e agent steps, on your Claude Max plan |
 
 Two skills, which homenix installs in `~/.claude/skills`:
 
@@ -132,8 +131,6 @@ of asking. It:
 5. with `--github`: creates the private repo, pushes (through the pre-push hook), adds the
    `ready` and `needs-decision` labels, and opens the Planner's issue.
 
-`--github` refuses to run if agent-kit's e2e replay cache is missing, because the first
-push would fail.
 The last lines printed are `PROJECT_DIR=`, `PROJECT_REPO=` and `PROJECT_ISSUE=`.
 
 ### An existing repo: agent-kit adopt
@@ -232,7 +229,7 @@ databases stay on the server when you remove the worktree: run
 The e2e tests drive a real browser. Install it once per machine:
 
 ```bash
-pnpm --dir packages/e2e exec e2e-web install chromium
+pnpm --dir packages/e2e exec playwright install --only-shell chromium
 ```
 
 ## A project's life with an agent team
@@ -263,12 +260,8 @@ In short:
 The hooks are the guard rails, and nobody skips them (`--no-verify` is against the rules):
 
 - **pre-commit:** format, lint, `.agent/` check, type check, unit tests.
-- **pre-push:** e2e tests with `--strict-cache`. Agent steps replay from the committed
-  cache (`packages/e2e/.e2e/cache`), so pushing needs no model and no network. A step that
-  no longer matches the UI fails the push. When a change alters a flow on purpose,
-  re-record that test with `pnpm --filter @<name>/e2e e2e:record` and commit the cache
-  in the same PR. Recording runs the step on Claude Code, signed in with your `claude`
-  login, so it uses your Claude Max plan; no API key is involved.
+- **pre-push:** the `@smoke` e2e tests (`pnpm e2e:smoke`), a few fast checks of the core
+  journeys. The Reviewer runs the whole suite (`pnpm e2e`) before merging.
 
 Agents never deploy: no variant has deploy scripts or real credentials.
 
@@ -281,7 +274,8 @@ Run these in the project:
 | `pnpm dev` | Web on :3000 and api on :3001 (`init.sh` runs this for you) |
 | `pnpm test` | Unit tests (Rstest) |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format` | Types, Oxlint, oxfmt (writes) |
-| `pnpm e2e` | e2e tests. Starts its own database, api and web |
+| `pnpm e2e` | All e2e tests (Playwright). Starts its own database, api and web |
+| `pnpm e2e:smoke` | Only the `@smoke` tests, which pre-push runs |
 | `pnpm build` | Production build |
 | `pnpm exec lefthook run pre-commit --all-files` | Run a hook by hand |
 
@@ -374,8 +368,8 @@ to add a component.
   - typed `t()` in English and Bahasa Melayu.
 - **`apps/api`:** the variant's api, validated against `packages/contracts` (Valibot),
   which also generates the OpenAPI document.
-- **`packages/e2e`:** e2e tests (agent steps plus `expect` assertions), with a committed
-  replay cache.
+- **`packages/e2e`:** Playwright e2e tests, which start their own database, api and web;
+  the `@smoke` ones run on every push.
 - **Checks:** Oxlint, oxfmt, Rstest and lefthook.
 - **Guides for agents:** `AGENTS.md`, the `.agent/` coordination files, `.agent/DESIGN.md`
   (the design review and the design ticket's steps, with impeccable) and
@@ -393,11 +387,11 @@ to add a component.
   each e2e run recreates `<database>_e2e`.
 - **pnpm refuses a version as too new:** pnpm 12 won't install anything published in the
   last 24 hours. Pin the release before it in the catalog.
-- **pre-push fails with `REPLAY_STALE`:** a flow changed under a recorded agent step.
-  Re-record that test (`e2e:record`) and commit the cache.
-- **pre-push fails with `MODEL_PROVIDER_FAILED … Authentication required`:** a test has an agent step that was never
-  recorded and Claude Code isn't signed in. Run `claude` and sign in, record the step
-  (`e2e:record`) and commit the cache.
+- **e2e fails with `Executable doesn't exist`:** install the browser for this project's
+  Playwright version: `pnpm --dir packages/e2e exec playwright install --only-shell chromium`.
+- **e2e fails with `Host system is missing dependencies` on NixOS:** Playwright's check
+  can't see nix-ld's libraries. homenix sets `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1`;
+  elsewhere, set it once nix-ld provides Chromium's libraries.
 
 ## Maintaining agent-kit
 
@@ -414,7 +408,6 @@ The kit itself:
 | `templates/ui/base-ui/`, `templates/ui/ui-sdk/` | Each component library's `ui.json` (its packages, catalog versions and Renovate rule, merged in by the CLI), `global.css`, `components/ui` wrappers and `.agent/COMPONENTS.md` |
 | `SKILL.md` | The agent-kit skill: asks for the brief and choices, then runs the CLI |
 | `test/selftest.ts` | `pnpm test`: builds the CLI and scaffolds every variant with it |
-| `scripts/record-cache.ts` | `pnpm record-cache`: records the e2e replay cache that ships in the template |
 | `FINDINGS.md` | Research behind the tool choices |
 
 Working on it:
@@ -430,17 +423,14 @@ To change the template or the CLI:
 
 1. Edit files under `templates/` or `src/`. Templates must stay valid as they are: the
    `kitapp` placeholder is a real package name, so don't use `__NAME__`-style tokens.
-2. If the example UI or the e2e tests changed, re-record the replay cache with
-   `pnpm record-cache` (signed in with `claude`), and commit
-   `templates/shared/packages/e2e/.e2e/cache`.
-3. Run `pnpm test`, or `pnpm test node-postgres` for one variant, on homenix or with
+2. Run `pnpm test`, or `pnpm test node-postgres` for one variant, on homenix or with
    `DATABASE_URL` set to a Postgres you run (not needed for `node-sqlite` or
    `hono-cloudflare:d1` alone). It builds the CLI
    (and fails if the committed `dist/` is out of date), scaffolds each variant, runs
-   the hooks with Claude Code signed out, and fails on any leftover placeholder. It must
+   the hooks and the whole e2e suite, and fails on any leftover placeholder. It must
    pass before an update is merged. `KEEP=1 pnpm test` keeps the scaffolded projects so
    you can look at them.
-4. Commit `dist/` with the change.
+3. Commit `dist/` with the change.
 
 Releasing:
 

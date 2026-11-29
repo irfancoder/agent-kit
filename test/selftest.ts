@@ -8,8 +8,8 @@
 //   pnpm test adopt                    only agent-kit adopt, on a made-up existing repo
 //   KEEP=1 pnpm test                   keep the projects to look at
 //
-// Needs the e2e browser (pnpm --dir <project>/packages/e2e exec e2e-web install
-// chromium). The Postgres variants use homenix's shared server (postgres://dev:dev@
+// Needs the e2e browser (pnpm --dir <project>/packages/e2e exec playwright install
+// --only-shell chromium). The Postgres variants use homenix's shared server (postgres://dev:dev@
 // 127.0.0.1:5432), or the one in DATABASE_URL; its role needs CREATEDB.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseEnv } from 'node:util';
 import { UIS } from '../src/options.ts';
-import { E2E_CACHE, KIT_DIR, output } from '../src/util.ts';
+import { KIT_DIR, output } from '../src/util.ts';
 
 const variants = process.argv.slice(2).length
   ? process.argv.slice(2)
@@ -25,16 +25,10 @@ const variants = process.argv.slice(2).length
 const work = mkdtempSync(join(tmpdir(), 'agent-kit-selftest-'));
 const failed: string[] = [];
 
-// Hooks must pass with no agent: an empty Claude Code config has no login, so a step
-// that isn't recorded fails instead of spending the plan's usage.
-const noLogin = join(work, 'no-claude-login');
-mkdirSync(noLogin);
-const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: noLogin };
-delete env.ANTHROPIC_API_KEY;
 
 /** Runs a command, logging its output to a file. Returns whether it passed. */
 function sh(cmd: string, args: string[], cwd: string, log: string, input?: string): boolean {
-  const result = spawnSync(cmd, args, { cwd, env, input, encoding: 'utf8' });
+  const result = spawnSync(cmd, args, { cwd, input, encoding: 'utf8' });
   writeFileSync(log, `${result.stdout ?? ''}${result.stderr ?? ''}`);
   return result.status === 0;
 }
@@ -42,7 +36,7 @@ function sh(cmd: string, args: string[], cwd: string, log: string, input?: strin
 /** sh, without blocking, so two checkouts can run their hooks at the same time. */
 function shAsync(cmd: string, args: string[], cwd: string, log: string): Promise<boolean> {
   return new Promise((done) => {
-    const child = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (chunk) => (out += chunk));
     child.stderr.on('data', (chunk) => (out += chunk));
@@ -59,12 +53,11 @@ function fail(what: string, log?: string): void {
   failed.push(what);
 }
 
-/** Files and folders that still carry one of the needles (the placeholders by default), outside the e2e cache. */
+/** Files and folders that still carry one of the needles (the placeholders by default). */
 function leftovers(dir: string, needles = ['kitapp', 'Kit App']): string[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
     .map((entry) => join(entry.parentPath, entry.name))
     .filter((path) => !/(^|\/)(node_modules|\.git)(\/|$)/.test(relative(dir, path)))
-    .filter((path) => !relative(dir, path).startsWith(E2E_CACHE))
     .filter((path) => {
       if (needles.some((needle) => relative(dir, path).includes(needle))) return true;
       try {
@@ -228,6 +221,11 @@ try {
       });
     });
     await Promise.all(pushes);
+
+    // pre-push ran only the @smoke tests; this runs the rest of the suite.
+    console.log(`==> ${spec}: the e2e tests pre-push skips`);
+    const e2eLog = join(work, `${name}.e2e.log`);
+    if (!sh('pnpm', ['e2e', '--grep-invert', '@smoke'], dir, e2eLog)) fail(`${spec}:e2e`, e2eLog);
   }
 } finally {
   if (failed.length || process.env.KEEP === '1') console.log(`Kept ${work}`);

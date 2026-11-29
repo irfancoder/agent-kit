@@ -26,14 +26,6 @@
       ]
     },
     {
-      "description": "e2e packages move together",
-      "matchPackageNames": [
-        "e2e",
-        "@e2e-dev/**"
-      ],
-      "groupName": "e2e"
-    },
-    {
       "description": "ui-sdk packages move together",
       "matchPackageNames": [
         "@ui-sdk/**"
