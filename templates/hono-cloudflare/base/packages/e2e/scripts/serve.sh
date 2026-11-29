@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
-# Started by the e2e runner (app.command in e2e.config.ts) with the web port it picked.
+# Started by Playwright (webServer in playwright.config.ts), with the ports it picked.
 # Gives the api a fresh database, starts it with `wrangler dev` on a free port, then the
-# web dev server in front of it. The runner stops this script when the run ends; the
+# web dev server in front of it. Playwright stops this script when the run ends; the
 # trap stops the api with it.
 set -euo pipefail
 export WRANGLER_SEND_METRICS=false
-E2E_WEB_PORT="${1:?usage: serve.sh <web-port>}"
+: "${E2E_WEB_PORT:?}" "${E2E_API_PORT:?}" "${E2E_INSPECTOR_PORT:?}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$ROOT"
 # This checkout's .env (scripts/env.ts writes it in a new worktree).
 node scripts/env.ts
 set -a; source .env; set +a
 
-free_port() { node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"; }
-API_PORT="$(free_port)"
-WRANGLER_ARGS=(--ip 127.0.0.1 --port "$API_PORT" --inspector-port "$(free_port)")
+API_PORT="$E2E_API_PORT"
+WRANGLER_ARGS=(--ip 127.0.0.1 --port "$API_PORT" --inspector-port "$E2E_INSPECTOR_PORT")
 STATE="$(mktemp -d)"
 
 if [[ -f apps/api/scripts/pg-db.ts ]]; then

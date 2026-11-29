@@ -1,7 +1,7 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Options, usesPostgres, VARIANT_LAYERS } from './options.ts';
-import { E2E_CACHE, fail, KIT_DIR, output, warn } from './util.ts';
+import { fail, KIT_DIR, output } from './util.ts';
 
 /** Paths of the template layers for these options, in copy order. */
 export function layers(o: Options): string[] {
@@ -61,11 +61,5 @@ export function checkMachine(o: Options): void {
   if (o.github) {
     o.owner ??= output('gh', ['api', 'user', '-q', '.login']) ?? fail("gh isn't installed or signed in (gh auth login)");
     if (output('gh', ['repo', 'view', `${o.owner}/${o.name}`]) !== null) fail(`github.com/${o.owner}/${o.name} already exists`);
-    // The first push runs the pre-push e2e hook, which replays agent steps from the cache.
-    if (!readdirSync(join(KIT_DIR, 'templates/shared', E2E_CACHE)).some((f) => f.endsWith('.json')))
-      fail("agent-kit's e2e replay cache is missing, so the first push would fail (re-record it: pnpm record-cache)");
   }
-
-  if (!/"loggedIn":\s*true/.test(output('claude', ['auth', 'status']) ?? ''))
-    warn("Claude Code isn't signed in; the Builder can't record e2e steps until you run `claude` and sign in");
 }

@@ -114,12 +114,12 @@ to improve next: answer `Questions skipped: Reviewer review`.
      `@fontsource/<family>` package (pin it in the pnpm catalog) imported per weight in
      `global.css`, for example `@import '@fontsource/epilogue/700.css';`. Record the
      licence in `DECISIONS.md`.
-   - **Copy and flows stay as they are.** Labels, headings and roles drive the e2e
-     replay cache; restyling must not rename them.
+   - **Copy and flows stay as they are.** The e2e tests find elements by their labels,
+     headings and roles; restyling must not rename them.
 4. **Check it.** While fixing, rerun the cheap detector
    (`npx impeccable@4.11.1 detect apps/web/src`); run the review above once at the end,
    and fix until it passes. Then the repo's hooks: `pnpm exec lefthook run pre-commit --all-files`
-   and `pnpm e2e --strict-cache`.
+   and `pnpm e2e`.
 5. **Lock it.** Commit `apps/web/PRODUCT.md`, `apps/web/DESIGN.md`, `tokens.css` (and
    fonts), and impeccable's shared files in `apps/web/.impeccable/` (`.gitignore` keeps
    its runtime files out). Fill in the Mood

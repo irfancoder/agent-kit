@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Started by the e2e runner (app.command in e2e.config.ts) with the web port it picked.
+# Started by Playwright (webServer in playwright.config.ts), with the ports it picked.
 # Gives the api a fresh database, starts it on a free port, then the web dev server in
-# front of it. The runner stops this script when the run ends; the trap stops the api
+# front of it. Playwright stops this script when the run ends; the trap stops the api
 # with it.
 set -euo pipefail
-E2E_WEB_PORT="${1:?usage: serve.sh <web-port>}"
+: "${E2E_WEB_PORT:?}" "${E2E_API_PORT:?}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$ROOT"
 
@@ -16,8 +16,7 @@ STATE="$(mktemp -d)"
 # The database layer's hook exports a fresh database for this run.
 source packages/e2e/scripts/db-env.sh
 
-free_port() { node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"; }
-API_PORT="$(free_port)"
+API_PORT="$E2E_API_PORT"
 export HOST=127.0.0.1 PORT="$API_PORT" LOG_LEVEL=warn
 
 PIDS=()

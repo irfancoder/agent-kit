@@ -12,7 +12,7 @@ Guide for people and agents working in this repo. Scaffolded by agent-kit.
 | `apps/web/src/i18n`                           | Typed `t()` messages: `en.ts` (source of truth) and `ms.ts`                                  |
 | `apps/api`                                    | The api (see `apps/api/src/app.ts`), with Valibot validation, Pino logs, Kysely              |
 | `packages/contracts`                          | Valibot schemas and the one route map shared by web and api; generates `/openapi.json`       |
-| `packages/e2e`                                | e2e tests (`tests/*.e2e.ts`) and the committed replay cache (`.e2e/cache`)                   |
+| `packages/e2e`                                | e2e tests (`tests/*.e2e.ts`, Playwright); `playwright.config.ts` starts the app for them     |
 | `packages/tsconfig`, `packages/oxlint-config` | Shared presets                                                                               |
 | `.agent/`                                     | Agent-team coordination files (see below)                                                    |
 
@@ -24,8 +24,8 @@ Guide for people and agents working in this repo. Scaffolded by agent-kit.
 | `pnpm dev`                                      | Start web (http://127.0.0.1:3000) and api (http://127.0.0.1:3001)                         |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format`  | Type checks, Oxlint, oxfmt (write)                                                        |
 | `pnpm test`                                     | Unit tests (Rstest)                                                                       |
-| `pnpm e2e`                                      | e2e tests. Starts the database, api and web itself                                        |
-| `pnpm --filter @kitapp/e2e e2e:record`          | Re-record agent steps (needs a model, see `packages/e2e/e2e.config.ts`)                   |
+| `pnpm e2e`                                      | All e2e tests. Starts the database, api and web itself                                    |
+| `pnpm e2e:smoke`                                | Only the `@smoke` e2e tests (what pre-push runs)                                          |
 | `pnpm exec lefthook run pre-commit --all-files` | Run a hook by hand                                                                        |
 
 API docs: http://127.0.0.1:3001/docs (Scalar) and `/openapi.json`.
@@ -65,8 +65,8 @@ The tool that runs the agents (`crew` or `team` on homenix) brings its own comma
 
 1. **Never commit or push to `main`.** Every change goes through a short-lived branch (`feat/<id>` or `fix/<id>`) and a PR. Use Conventional Commits (`feat: …`, `fix: …`, `chore: …`).
 2. **Never use `--no-verify`** on commit or push, and never disable or edit hooks to get past them. Fix the failure.
-3. **e2e tests:** use agent steps (`agent.act`) to get through flows, and `expect` assertions to decide pass or fail. `agent.assert` must never be a test's only check.
-4. **If a change alters a flow,** re-record that test's replay cache on purpose (`e2e:record`) and commit the cache in the same PR. Never delete a test to make the suite pass.
+3. **e2e tests** are Playwright (`@playwright/test`): find elements by role and accessible name (`getByRole`), never by CSS class or test id, and assert what the user sees with `expect`. Tag a test `@smoke` (`{ tag: '@smoke' }`) only if it covers a core journey; keep the smoke set to a few fast tests, since pre-push runs it on every push.
+4. **If a change alters a flow,** update its e2e test in the same PR. Never delete, skip or weaken a test to make the suite pass.
 5. **API changes start in `packages/contracts`.** `/openapi.json` must show the change.
 6. **Every new env var** goes into the env schema and `.env.example`.
 7. **Read the `.agent/` state before working** (`STATUS`: stop if it's `DONE` or `BLOCKED`), and append a line to `PROGRESS.md` before stopping.

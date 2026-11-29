@@ -1,9 +1,7 @@
 # WP0 findings
 
 Research behind the template, recorded on 2026-11-27. Each answer was checked by
-running the tool in a scaffolded project, not only by reading docs. e2e's docs
-ship inside the package (`node_modules/e2e/docs`), which is where the e2e
-answers were read.
+running the tool in a scaffolded project, not only by reading docs.
 
 ## Decisions on the open questions
 
@@ -13,7 +11,7 @@ answers were read.
 | Default UI language | English and Bahasa Melayu from day one: `en.ts` (source of truth) and `ms.ts`, typed `t()` and `tCount()` (Intl.PluralRules). |
 | Cloudflare database | Both, chosen at scaffold time: `--db hyperdrive` (default: Postgres through Hyperdrive, same Kysely migrations as the Node variant) or `--db d1` (D1/SQLite with kysely-d1 and SQL migrations). |
 | SECURITY_CHECKLIST.md | A starter version is in `templates/shared/.agent/SECURITY_CHECKLIST.md`. Irfan supplies the final text. |
-| e2e model provider | Claude Code over ACP (`@e2e-dev/acp`), signed in with the owner's `claude` login, so recording uses the Claude Max plan. No API key: `ANTHROPIC_API_KEY` is blanked for the agent so it can't take over from the login. |
+| e2e | Playwright (`@playwright/test`) since v0.4.0 (issue #21). Until then the template used e2e.com's agent steps with a committed replay cache; see the e2e section. |
 | Hosting | Public repo `irfancoder/agent-kit` (it started private); only Irfan can push. Projects it creates are private repos. |
 
 ## Pinned versions
@@ -25,15 +23,12 @@ pinned to the release before. Renovate waits 3 days (`minimumReleaseAge`).
 
 ## e2e
 
-Docs: [Quickstart](https://e2e.com/docs/quickstart), [Cache](https://e2e.com/docs/cache), [Web](https://e2e.com/docs/web), [Models](https://e2e.com/docs/models), [Coding agents](https://e2e.com/docs/coding-agents), [Subscriptions](https://e2e.com/docs/subscriptions), [Config reference](https://e2e.com/docs/reference/config).
+Docs: [Playwright test](https://playwright.dev/docs/intro), [webServer](https://playwright.dev/docs/test-webserver), [tags](https://playwright.dev/docs/test-annotations#tag-tests).
 
-- **What `npx e2e init` creates:** `e2e.config.ts`, an example test, `.gitignore` entries, the e2e agent skill, a line in `AGENTS.md`/`CLAUDE.md`, and MCP config. The template writes its own `packages/e2e/e2e.config.ts` instead of running `init`.
-- **Where the replay cache lives:** `.e2e/cache/` next to the config (`cache.dir`), one JSON file per entry. Committed. Keys include the project id (default: root `package.json` name), the app identity, the test and target names, the instruction and its params. The template fixes `projectId: 'agent-kit-app'` and `identity: 'web'`, so one recording made in agent-kit replays in every scaffolded project whatever its name.
-- **How the app under test is started:** `app.command` on the target. The runner starts it, waits for `app.url` (or `readyUrl`), and stops it at the end. It starts only that one command and passes only `PATH`, `HOME`, temp dirs, `inheritEnv` and `env`, so `packages/e2e/scripts/serve.sh` starts the database, the api (on a free port) and the web dev server. Port `0` in `app.url` makes the runner pick the web port and pass it as `{port}`.
-- **`--strict-cache`:** a recorded step that no longer matches fails with `REPLAY_STALE` (exit 2, not retried) and never falls back to the model; a strict run never writes the cache. A step that was **never recorded still runs live**, so it needs the agent; with Claude Code signed out it fails. Recorded steps replay without starting the agent, so the config's only agent is the `claudeCode()` executor, and no model provider (`ai`, `@ai-sdk/anthropic`) is installed.
-- **When a recording is written:** in `read-write` mode (the default outside CI), at the end of an attempt, for each `agent.act` that a later locator/engine assertion or `agent.assert` confirmed. Values that change per run go through `unique()`.
-- **Telemetry switch:** `E2E_TELEMETRY_DISABLED=1` (set in the package scripts), or `npx e2e telemetry disable`.
-- **Browsers:** `pnpm --dir packages/e2e exec e2e-web install chromium` (about 100 MB, cached per machine).
+- **Why Playwright, not agent steps (v0.4.0, issue #21):** the template first used e2e.com, where `agent.act` steps are done once by Claude Code over ACP and replayed from a committed cache, with `--strict-cache` on pre-push. Every recorded step was a fixed action that one `getByRole(...)` line does, a UI change failed the push until someone re-recorded with a model, and four young packages came with it.
+- **How the app under test is started:** `webServer` in `playwright.config.ts` runs `scripts/serve.sh` and waits for `/api/healthz` through the web proxy. The config picks the web, api and inspector ports once, in the runner, holding them open together so none repeats, and hands them to serve.sh (`E2E_*_PORT`) and to the workers (`E2E_PORTS`), so two checkouts run at once. Print them as strings: Playwright sets `FORCE_COLOR`, which colours a printed number. Playwright stops it with SIGTERM, which serve.sh traps to stop the api.
+- **Smoke and full:** pre-push runs `--grep @smoke`; the Reviewer runs the whole suite.
+- **Browsers:** `pnpm --dir packages/e2e exec playwright install --only-shell chromium` (the headless shell only, cached per machine). On NixOS it runs through nix-ld; Playwright's own host check uses `ldd`, which can't see nix-ld's libraries, so homenix sets `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1`.
 
 ## Components and styling
 

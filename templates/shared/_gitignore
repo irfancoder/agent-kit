@@ -8,11 +8,9 @@ dist/
 .wrangler/
 .dev.vars
 coverage/
-# e2e: the replay cache in .e2e/cache is committed, everything else is not
-.e2e/*
-!.e2e/cache/
-packages/e2e/.e2e/*
-!packages/e2e/.e2e/cache/
+# e2e (Playwright) results
+test-results/
+playwright-report/
 .DS_Store
 .agent/logs/
 # SQLite databases (node-sqlite)

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 
 // src/adopt.ts
-import { appendFileSync, chmodSync, cpSync, existsSync as existsSync2, mkdirSync, readdirSync as readdirSync2, readFileSync as readFileSync4, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync as existsSync2, mkdirSync, readdirSync, readFileSync as readFileSync4, realpathSync, writeFileSync } from "node:fs";
 import { basename as basename2, dirname as dirname2, join as join3, relative, resolve as resolve2 } from "node:path";
 import { parseArgs as parseArgs2 } from "node:util";
 
 // src/checks.ts
-import { existsSync, readdirSync, readFileSync as readFileSync3 } from "node:fs";
+import { existsSync, readFileSync as readFileSync3 } from "node:fs";
 import { join as join2 } from "node:path";
 
 // src/options.ts
@@ -23,7 +23,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 var KIT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 var KIT_VERSION = JSON.parse(readFileSync(join(KIT_DIR, "package.json"), "utf8")).version;
-var E2E_CACHE = join("packages", "e2e", ".e2e", "cache");
 var KitError = class extends Error {
 };
 var today = () => (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
@@ -227,11 +226,7 @@ function checkMachine(o) {
   if (o.github) {
     o.owner ??= output("gh", ["api", "user", "-q", ".login"]) ?? fail("gh isn't installed or signed in (gh auth login)");
     if (output("gh", ["repo", "view", `${o.owner}/${o.name}`]) !== null) fail(`github.com/${o.owner}/${o.name} already exists`);
-    if (!readdirSync(join2(KIT_DIR, "templates/shared", E2E_CACHE)).some((f) => f.endsWith(".json")))
-      fail("agent-kit's e2e replay cache is missing, so the first push would fail (re-record it: pnpm record-cache)");
   }
-  if (!/"loggedIn":\s*true/.test(output("claude", ["auth", "status"]) ?? ""))
-    warn("Claude Code isn't signed in; the Builder can't record e2e steps until you run `claude` and sign in");
 }
 
 // src/github.ts
@@ -251,7 +246,7 @@ function ensureLabels(slug) {
 function publish(o) {
   const here = { cwd: o.dir };
   step("Installing the e2e browser for the pre-push hook (cached per machine)");
-  run("pnpm", ["--dir", "packages/e2e", "exec", "e2e-web", "install", "chromium"], { ...here, stdio: ["ignore", "ignore", "inherit"] });
+  run("pnpm", ["--dir", "packages/e2e", "exec", "playwright", "install", "--only-shell", "chromium"], { ...here, stdio: ["ignore", "ignore", "inherit"] });
   const slug = `${o.owner}/${o.name}`;
   step(`Creating github.com/${slug}`);
   run("gh", ["repo", "create", slug, "--private", "--source", ".", "--remote", "origin", "--push"], here);
@@ -304,7 +299,7 @@ function append(a, path, text) {
   a.changed.add(path);
 }
 function filesIn(layer) {
-  return readdirSync2(layer, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => relative(layer, join3(entry.parentPath, entry.name)));
+  return readdirSync(layer, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => relative(layer, join3(entry.parentPath, entry.name)));
 }
 function projectJson(dir) {
   const pkgPath = join3(dir, "package.json");
@@ -520,12 +515,12 @@ import {
   chmodSync as chmodSync2,
   cpSync as cpSync2,
   mkdirSync as mkdirSync2,
-  readdirSync as readdirSync3,
+  readdirSync as readdirSync2,
   readFileSync as readFileSync5,
   renameSync,
   writeFileSync as writeFileSync2
 } from "node:fs";
-import { basename as basename3, join as join4, relative as relative2, sep } from "node:path";
+import { basename as basename3, join as join4, sep } from "node:path";
 var SKIP = /* @__PURE__ */ new Set(["node_modules", ".turbo", "dist"]);
 function addComponentLibrary(o) {
   const ui = JSON.parse(
@@ -560,7 +555,7 @@ function copyTemplates(o) {
       filter: (src) => !SKIP.has(basename3(src)) && src !== join4(layer, "ui.json")
     });
   }
-  const entries = readdirSync3(o.dir, { recursive: true, withFileTypes: true }).map((entry) => ({ path: join4(entry.parentPath, entry.name), isDir: entry.isDirectory() })).filter(({ path }) => !relative2(o.dir, path).startsWith(E2E_CACHE)).sort((a, b) => b.path.split(sep).length - a.path.split(sep).length);
+  const entries = readdirSync2(o.dir, { recursive: true, withFileTypes: true }).map((entry) => ({ path: join4(entry.parentPath, entry.name), isDir: entry.isDirectory() })).sort((a, b) => b.path.split(sep).length - a.path.split(sep).length);
   for (const { path, isDir } of entries) {
     const name = basename3(path);
     if (!isDir) {

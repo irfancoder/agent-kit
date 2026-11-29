@@ -8,10 +8,10 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join, relative, sep } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { layers } from './checks.ts';
 import { describe, type Options } from './options.ts';
-import { briefFile, E2E_CACHE, KIT_DIR, KIT_VERSION, run, step, today } from './util.ts';
+import { briefFile, KIT_DIR, KIT_VERSION, run, step, today } from './util.ts';
 
 const SKIP = new Set(['node_modules', '.turbo', 'dist']);
 
@@ -57,7 +57,6 @@ function copyTemplates(o: Options): void {
   // Deepest first, so a folder is renamed only after everything inside it is handled.
   const entries = readdirSync(o.dir, { recursive: true, withFileTypes: true })
     .map((entry) => ({ path: join(entry.parentPath, entry.name), isDir: entry.isDirectory() }))
-    .filter(({ path }) => !relative(o.dir, path).startsWith(E2E_CACHE))
     .sort((a, b) => b.path.split(sep).length - a.path.split(sep).length);
   for (const { path, isDir } of entries) {
     const name = basename(path);

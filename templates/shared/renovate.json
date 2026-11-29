@@ -13,11 +13,6 @@
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "minor and patch dependencies",
       "schedule": ["before 6am on monday"]
-    },
-    {
-      "description": "e2e packages move together",
-      "matchPackageNames": ["e2e", "@e2e-dev/**"],
-      "groupName": "e2e"
     }
   ]
 }

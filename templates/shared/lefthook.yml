@@ -16,5 +16,6 @@ pre-commit:
 
 pre-push:
   commands:
-    e2e:
-      run: pnpm e2e --strict-cache
+    # The @smoke e2e tests; the reviewer runs the whole suite (pnpm e2e).
+    e2e-smoke:
+      run: pnpm e2e:smoke

@@ -22,7 +22,7 @@ export function ensureLabels(slug: string): void {
 export function publish(o: Options): { repo: string; issue: string } {
   const here = { cwd: o.dir };
   step('Installing the e2e browser for the pre-push hook (cached per machine)');
-  run('pnpm', ['--dir', 'packages/e2e', 'exec', 'e2e-web', 'install', 'chromium'], { ...here, stdio: ['ignore', 'ignore', 'inherit'] });
+  run('pnpm', ['--dir', 'packages/e2e', 'exec', 'playwright', 'install', '--only-shell', 'chromium'], { ...here, stdio: ['ignore', 'ignore', 'inherit'] });
 
   const slug = `${o.owner}/${o.name}`;
   step(`Creating github.com/${slug}`);

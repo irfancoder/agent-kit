@@ -6,7 +6,7 @@ Every PR is checked against this list. A "no" blocks the merge.
 
 ## Secrets and config
 
-- [ ] No secrets, tokens, keys or real personal data in the diff, the e2e cache, fixtures or logs.
+- [ ] No secrets, tokens, keys or real personal data in the diff, fixtures or logs.
 - [ ] Every new env var is in the env schema (`apps/api/src/env.ts`) and `.env.example`, with no real value.
 
 ## Input and output

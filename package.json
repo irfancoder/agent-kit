@@ -1,6 +1,6 @@
 {
   "name": "agent-kit",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "description": "Start a project in IRFANCODER's stack, ready for an agent team",
   "type": "module",
@@ -15,8 +15,7 @@
     "build": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/agent-kit.mjs --banner:js=\"#!/usr/bin/env node\" --log-level=warning",
     "check": "tsc && pnpm build",
     "dev": "node src/index.ts",
-    "test": "node test/selftest.ts",
-    "record-cache": "node scripts/record-cache.ts"
+    "test": "node test/selftest.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.6",
