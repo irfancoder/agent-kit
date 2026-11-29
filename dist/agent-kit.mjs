@@ -88,9 +88,8 @@ function validate(o) {
   if (o.brief !== void 0 && !o.brief.trim()) fail("the brief is empty");
   return o;
 }
-function dbEnvVar(o) {
-  if (o.variant === "node-postgres") return "DATABASE_URL";
-  return o.db === "hyperdrive" ? "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE" : null;
+function usesPostgres(o) {
+  return o.variant === "node-postgres" || o.db === "hyperdrive";
 }
 function describe(o) {
   return `${o.db ? `${o.variant} with ${o.db}` : o.variant}, ${o.ui}`;
@@ -180,7 +179,7 @@ function layers(o) {
     join2(KIT_DIR, "templates", stack, "base"),
     ...db ? [join2(KIT_DIR, "templates", stack, `db-${db}`)] : [],
     // Files every Postgres variant shares, whichever stack it's on.
-    ...dbEnvVar(o) ? [join2(KIT_DIR, "templates/postgres")] : [],
+    ...usesPostgres(o) ? [join2(KIT_DIR, "templates/postgres")] : [],
     join2(KIT_DIR, "templates/ui", o.ui ?? "")
   ];
 }
@@ -199,9 +198,12 @@ function checkMachine(o) {
   const pnpm = output("pnpm", ["--version"]) ?? fail("pnpm is not installed");
   const [pnpmMajor] = majorMinor(pkg.packageManager);
   if (majorMinor(pnpm)[0] !== pnpmMajor) fail(`pnpm ${pnpmMajor} is needed (found ${pnpm})`);
-  if (dbEnvVar(o) && !process.env.DATABASE_URL) {
-    if (o.github) fail("set DATABASE_URL to a Postgres you provide (the first push runs e2e against it)");
-    warn("DATABASE_URL isn't set; point the database URL in the project's .env at a Postgres you provide");
+  if (o.github && usesPostgres(o)) {
+    const url = new URL(process.env.DATABASE_URL ?? "postgres://127.0.0.1:5432");
+    const port = url.port || "5432";
+    const probe = `require('net').connect(${port}, ${JSON.stringify(url.hostname)}).on('connect', () => process.exit(0)).on('error', () => process.exit(1)).setTimeout(3000, () => process.exit(1))`;
+    if (output(process.execPath, ["-e", probe]) === null)
+      fail(`no Postgres answers at ${url.hostname}:${port} (homenix's shared server, or DATABASE_URL), and the first push runs e2e against it`);
   }
   if (o.github) {
     o.owner ??= output("gh", ["api", "user", "-q", ".login"]) ?? fail("gh isn't installed or signed in (gh auth login)");
@@ -319,14 +321,8 @@ ${o.brief}`
   );
 }
 function writeEnv(o) {
-  const key = dbEnvVar(o);
-  let env = readFileSync4(join3(o.dir, ".env.example"), "utf8");
-  if (process.env.DATABASE_URL && key) {
-    const url = new URL(process.env.DATABASE_URL);
-    url.pathname = `/${o.name}`;
-    env = env.replace(new RegExp(`^${key}=.*$`, "m"), () => `${key}=${url.href}`);
-  }
-  writeFileSync(join3(o.dir, ".env"), env);
+  const server = process.env.DATABASE_URL ? ["--server", process.env.DATABASE_URL] : [];
+  run(process.execPath, ["scripts/env.ts", ...server], { cwd: o.dir, stdio: ["ignore", "ignore", "inherit"] });
 }
 function scaffold(o) {
   step(`Scaffolding ${o.name} (${describe(o)}) into ${o.dir}`);

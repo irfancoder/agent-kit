@@ -19,7 +19,7 @@ STATE="$(mktemp -d)"
 
 if [[ -f apps/api/scripts/pg-db.ts ]]; then
   # Hyperdrive: a fresh database for this run, on the Postgres you provide.
-  CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="$(node apps/api/scripts/pg-db.ts CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE --e2e)"
+  CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="$(node apps/api/scripts/pg-db.ts --e2e)"
   export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
 else
   # D1: a fresh local database in a temp state dir.

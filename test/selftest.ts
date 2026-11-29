@@ -8,9 +8,8 @@
 //   KEEP=1 pnpm test                   keep the projects to look at
 //
 // Needs the e2e browser (pnpm --dir <project>/packages/e2e exec e2e-web install
-// chromium) and, for the Postgres variants, DATABASE_URL set to a Postgres you run
-// (for example postgres://localhost/agentkit). Its role needs CREATEDB for the e2e
-// database.
+// chromium). The Postgres variants use homenix's shared server (postgres://dev:dev@
+// 127.0.0.1:5432), or the one in DATABASE_URL; its role needs CREATEDB.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,11 +21,6 @@ import { E2E_CACHE, KIT_DIR } from '../src/util.ts';
 const variants = process.argv.slice(2).length
   ? process.argv.slice(2)
   : ['node-postgres', 'node-sqlite', 'hono-cloudflare:hyperdrive+ui-sdk', 'hono-cloudflare:d1'];
-// Every variant but SQLite and D1 uses Postgres.
-if (!process.env.DATABASE_URL && variants.some((spec) => !/node-sqlite|:d1/.test(spec))) {
-  console.log('selftest: set DATABASE_URL to a Postgres you run (see the top of test/selftest.ts)');
-  process.exit(1);
-}
 const work = mkdtempSync(join(tmpdir(), 'agent-kit-selftest-'));
 const failed: string[] = [];
 
@@ -139,7 +133,7 @@ try {
     for (const key of ['PORT', 'WEB_PORT', 'API_URL'])
       if (mainEnv[key] === treeEnv[key]) fail(`${spec}:worktree shares ${key} with the main checkout`);
     const dbKey = Object.keys(mainEnv).find((key) => mainEnv[key]?.startsWith('postgres'));
-    if (dbKey && !treeEnv[dbKey]?.endsWith(`/${name}_feat_f_001`)) fail(`${spec}:worktree database is ${treeEnv[dbKey]}`);
+    if (dbKey && !treeEnv[dbKey]?.endsWith(`/${name.replaceAll('-', '_')}_feat_f_001`)) fail(`${spec}:worktree database is ${treeEnv[dbKey]}`);
 
     // The scaffold's own commit already ran pre-commit, so only pre-push is left. The main
     // checkout and the worktree run it at the same time, as two sessions would.
