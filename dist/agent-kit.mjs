@@ -280,6 +280,7 @@ It commits on the branch agent-kit/adopt, never on the default branch.
 lines printed are PROJECT_DIR= and PROJECT_PR=.`;
 var BRANCH = "agent-kit/adopt";
 var CHECK = "node scripts/check-agent-state.ts";
+var HAS_CHECK = /check-agent-state|check:agent/;
 var MARKER = "<!-- agent-kit:begin";
 var AGENT_LAYER = join3(KIT_DIR, "templates/agent");
 var ADOPT_LAYER = join3(KIT_DIR, "templates/adopt");
@@ -325,7 +326,7 @@ function projectJson(dir) {
 function wireHook(a) {
   const lefthook = ["lefthook.yml", ".lefthook.yml", "lefthook.yaml", ".lefthook.yaml"].find((f) => existsSync2(join3(a.dir, f)));
   const husky = existsSync2(join3(a.dir, ".husky/pre-commit")) ? ".husky/pre-commit" : void 0;
-  if ([lefthook, husky].some((file) => file && read(a, file).includes(CHECK))) return true;
+  if ([lefthook, husky].some((file) => file && HAS_CHECK.test(read(a, file)))) return true;
   if (lefthook) {
     const lines = read(a, lefthook).split("\n");
     const start = lines.findIndex((l) => /^pre-commit:\s*$/.test(l));
@@ -381,7 +382,7 @@ function addFiles(a) {
   if (!existsSync2(join3(a.dir, "scripts"))) add(a, "scripts/package.json", '{ "type": "module" }\n');
   for (const layer of [AGENT_LAYER, ADOPT_LAYER])
     for (const path of filesIn(layer).filter((p) => p !== "AGENTS.section.md")) add(a, path, { from: join3(layer, path) });
-  if (add(a, ".agent/project.json", `${JSON.stringify(projectJson(a.dir), null, 2)}
+  if (read(a, ".agent/init.sh").includes("project.json") && add(a, ".agent/project.json", `${JSON.stringify(projectJson(a.dir), null, 2)}
 `))
     a.todo.push(
       "Fill in .agent/project.json: install, dev, and health (a URL that answers once the app is up), so ./.agent/init.sh can boot the app"
@@ -410,7 +411,8 @@ Guide for people and agents working in this repo. Adopted into the agent-kit lay
 <!-- F-000: how this repo does things. -->
 
 ${section}`;
-  if (!add(a, "AGENTS.md", agents) && !read(a, "AGENTS.md").includes(MARKER)) append(a, "AGENTS.md", `
+  const hasRules = (text) => text.includes(MARKER) || text.includes("Scaffolded by agent-kit");
+  if (!add(a, "AGENTS.md", agents) && !hasRules(read(a, "AGENTS.md"))) append(a, "AGENTS.md", `
 ${section}`);
   if (!add(a, "CLAUDE.md", "@AGENTS.md\n") && !read(a, "CLAUDE.md").includes("@AGENTS.md")) append(a, "CLAUDE.md", "\n@AGENTS.md\n");
   const ignored = existsSync2(join3(a.dir, ".gitignore")) ? read(a, ".gitignore").split("\n").map((l) => l.trim()) : [];
@@ -481,11 +483,11 @@ async function adopt(argv) {
   const top = git(dir, "rev-parse", "--show-toplevel") ?? fail(`${dir} isn't a git repo`);
   if (realpathSync(top) !== dir) fail(`${dir} isn't the top of its git repo (that's ${top})`);
   git(dir, "rev-parse", "--verify", "-q", "HEAD") ?? fail(`${dir} has no commits yet`);
-  if (git(dir, "status", "--porcelain")) fail(`${dir} has uncommitted changes; commit or stash them first`);
+  const current = git(dir, "branch", "--show-current");
+  if (git(dir, "status", "--porcelain") && current !== BRANCH) fail(`${dir} has uncommitted changes; commit or stash them first`);
   checkNode();
   const title = values.title ?? titleFromName(basename2(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));
   if (title.includes("\n")) fail("--title can't contain newlines");
-  const current = git(dir, "branch", "--show-current");
   const base = git(dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")?.replace(/^origin\//, "");
   if (current !== BRANCH) {
     if (base && current !== base) warn(`${dir} is on ${current || "a detached HEAD"}, not ${base}; ${BRANCH} starts from here`);
@@ -494,7 +496,7 @@ async function adopt(argv) {
   const a = { dir, title, brief: values["brief-file"] ? readBrief(values["brief-file"]) : void 0, changed: /* @__PURE__ */ new Set(), todo: [] };
   step(`Adopting ${dir} into the agent-kit layout, on ${BRANCH}`);
   addFiles(a);
-  if (a.changed.size) {
+  if (git(dir, "status", "--porcelain")) {
     run("git", ["add", "-A"], { cwd: dir });
     run("git", ["commit", "-q", "-m", `chore: adopt the agent-kit layout (agent-kit ${KIT_VERSION})`], { cwd: dir });
     for (const path of a.changed) console.log(`  + ${path}`);

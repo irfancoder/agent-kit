@@ -89,8 +89,16 @@ function selftestAdopt(): void {
   mkdirSync(dir);
   for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
   const adopt = () => sh('node', [join(KIT_DIR, 'dist/agent-kit.mjs'), 'adopt', dir], dir, log);
-  if (!sh('git', ['init', '-q', '-b', 'main'], dir, log) || !sh('git', ['add', '-A'], dir, log) || !sh('git', ['commit', '-q', '-m', 'app'], dir, log) || !adopt())
+  if (!sh('git', ['init', '-q', '-b', 'main'], dir, log) || !sh('git', ['add', '-A'], dir, log) || !sh('git', ['commit', '-q', '-m', 'app'], dir, log))
     return fail('adopt', log);
+  // The first run's commit fails (a hook says no); the second carries on with what it left.
+  const hooks = join(work, 'failing-hooks');
+  mkdirSync(hooks);
+  writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  sh('git', ['config', 'core.hooksPath', hooks], dir, log);
+  if (adopt()) fail('adopt:the first run should have stopped at its failing commit');
+  sh('git', ['config', '--unset', 'core.hooksPath'], dir, log);
+  if (!adopt()) return fail('adopt:a rerun after a failed commit', log);
 
   const read = (file: string) => readFileSync(join(dir, file), 'utf8');
   if (!sh('node', ['scripts/check-agent-state.ts'], dir, log)) fail('adopt:.agent/ check', log);
@@ -116,6 +124,31 @@ function selftestAdopt(): void {
   if (treeEnv.API_URL !== `http://127.0.0.1:${treeEnv.PORT}/api`) fail(`adopt:API_URL didn't follow PORT (${treeEnv.API_URL})`);
 }
 
+/** agent-kit adopt on a project an older agent-kit scaffolded: it only fills in the missing files. */
+function selftestAdoptScaffolded(): void {
+  const dir = join(work, 'older-project');
+  const log = join(work, 'adopt-scaffolded.log');
+  mkdirSync(join(dir, '.agent'), { recursive: true });
+  mkdirSync(join(dir, 'scripts'));
+  for (const f of ['.agent/STATUS', '.agent/feature_list.schema.json', 'scripts/check-agent-state.ts'])
+    writeFileSync(join(dir, f), readFileSync(join(KIT_DIR, 'templates/agent', f)));
+  const files: Record<string, string> = {
+    'package.json': '{ "name": "older-project", "type": "module", "scripts": { "check:agent": "node scripts/check-agent-state.ts" } }\n',
+    'AGENTS.md': '# Older Project\n\nGuide for people and agents working in this repo. Scaffolded by agent-kit.\n\n## Rules for agents\n',
+    'lefthook.yml': 'pre-commit:\n  commands:\n    agent-state:\n      run: pnpm check:agent\n',
+    '.agent/init.sh': '#!/usr/bin/env bash\npnpm dev\n',
+    '.agent/feature_list.json': '[]\n',
+  };
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+  if (!sh('git', ['init', '-q', '-b', 'main'], dir, log) || !sh('git', ['add', '-A'], dir, log) || !sh('git', ['commit', '-q', '-m', 'app'], dir, log) ||
+    !sh('node', [join(KIT_DIR, 'dist/agent-kit.mjs'), 'adopt', dir], dir, log))
+    return fail('adopt-scaffolded', log);
+  for (const [file, text] of Object.entries(files))
+    if (readFileSync(join(dir, file), 'utf8') !== text) fail(`adopt-scaffolded:${file} changed`);
+  if (!existsSync(join(dir, 'scripts/env.ts'))) fail('adopt-scaffolded:no scripts/env.ts');
+  if (existsSync(join(dir, '.agent/project.json'))) fail("adopt-scaffolded:project.json added for an init.sh that doesn't read it");
+}
+
 try {
   console.log('==> Building the CLI');
   const buildLog = join(work, 'build.log');
@@ -129,6 +162,8 @@ try {
     if (spec === 'adopt') {
       console.log('==> adopt: an existing repo');
       selftestAdopt();
+      console.log('==> adopt: a project an older agent-kit scaffolded');
+      selftestAdoptScaffolded();
       continue;
     }
     // variant[:db][+ui]; no +ui tests the CLI's default library.

@@ -163,7 +163,12 @@ team does before anything else: the dev command and health URL in `project.json`
 `.env.example` with the app's ports, a pre-commit hook if the repo has none, and this
 repo's layout and conventions in `AGENTS.md`. `install` and `dev` are filled in when the
 lockfile and `package.json` say what they are. `--pr` pushes the branch and opens a pull
-request; merge it, then `crew start`. Run it again to pick up where it stopped.
+request; merge it, then `crew start`. Run it again to pick up where it stopped, including
+after a commit that failed (it carries on with what's on `agent-kit/adopt`).
+
+A project an older agent-kit scaffolded already has the agent rules, its own `init.sh`
+and its `.agent/` check (`pnpm check:agent`), so it only gets the files it's missing, such
+as `scripts/env.ts`.
 
 ```text
 agent-kit adopt [dir] [--title <title>] [--brief-file <path|->] [--pr]
