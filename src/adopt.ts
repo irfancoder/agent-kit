@@ -25,7 +25,11 @@ lines printed are PROJECT_DIR= and PROJECT_PR=.`;
 
 const BRANCH = 'agent-kit/adopt';
 const CHECK = 'node scripts/check-agent-state.ts';
+/** The .agent/ check, as adopt adds it or as a scaffolded project runs it (pnpm check:agent). */
+const HAS_CHECK = /check-agent-state|check:agent/;
 const MARKER = '<!-- agent-kit:begin';
+/** The intro line of a scaffolded project's AGENTS.md (templates/shared/AGENTS.md), which has the rules already. */
+const SCAFFOLDED = 'Scaffolded by agent-kit';
 /** templates/agent: the agent team's files, the same ones a scaffolded project gets. */
 const AGENT_LAYER = join(KIT_DIR, 'templates/agent');
 /** templates/adopt: stack-free versions of templates/shared files that are tied to the stack. */
@@ -98,7 +102,7 @@ function projectJson(dir: string): { install: string; dev: string; health: strin
 function wireHook(a: Adoption): boolean {
   const lefthook = ['lefthook.yml', '.lefthook.yml', 'lefthook.yaml', '.lefthook.yaml'].find((f) => existsSync(join(a.dir, f)));
   const husky = existsSync(join(a.dir, '.husky/pre-commit')) ? '.husky/pre-commit' : undefined;
-  if ([lefthook, husky].some((file) => file && read(a, file).includes(CHECK))) return true;
+  if ([lefthook, husky].some((file) => file && HAS_CHECK.test(read(a, file)))) return true;
 
   if (lefthook) {
     const lines = read(a, lefthook).split('\n');
@@ -155,7 +159,8 @@ function addFiles(a: Adoption): void {
   for (const layer of [AGENT_LAYER, ADOPT_LAYER])
     for (const path of filesIn(layer).filter((p) => p !== 'AGENTS.section.md')) add(a, path, { from: join(layer, path) });
 
-  if (add(a, '.agent/project.json', `${JSON.stringify(projectJson(a.dir), null, 2)}\n`))
+  // Only for an init.sh that reads it: a project scaffolded before it keeps its own init.sh.
+  if (read(a, '.agent/init.sh').includes('project.json') && add(a, '.agent/project.json', `${JSON.stringify(projectJson(a.dir), null, 2)}\n`))
     a.todo.push(
       'Fill in .agent/project.json: install, dev, and health (a URL that answers once the app is up), so ./.agent/init.sh can boot the app',
     );
@@ -169,7 +174,8 @@ function addFiles(a: Adoption): void {
 
   const section = readFileSync(join(ADOPT_LAYER, 'AGENTS.section.md'), 'utf8');
   const agents = `# ${a.title}\n\nGuide for people and agents working in this repo. Adopted into the agent-kit layout.\n\n## Layout\n\n<!-- F-000: what lives where. -->\n\n## Commands\n\n<!-- F-000: install, run, test, and run a hook by hand. -->\n\n## Conventions\n\n<!-- F-000: how this repo does things. -->\n\n${section}`;
-  if (!add(a, 'AGENTS.md', agents) && !read(a, 'AGENTS.md').includes(MARKER)) append(a, 'AGENTS.md', `\n${section}`);
+  // A project agent-kit scaffolded has these rules already, in its own words.
+  if (!add(a, 'AGENTS.md', agents) && ![MARKER, SCAFFOLDED].some((s) => read(a, 'AGENTS.md').includes(s))) append(a, 'AGENTS.md', `\n${section}`);
   if (!add(a, 'CLAUDE.md', '@AGENTS.md\n') && !read(a, 'CLAUDE.md').includes('@AGENTS.md')) append(a, 'CLAUDE.md', '\n@AGENTS.md\n');
 
   const ignored = existsSync(join(a.dir, '.gitignore')) ? read(a, '.gitignore').split('\n').map((l) => l.trim()) : [];
@@ -248,13 +254,14 @@ export async function adopt(argv: string[]): Promise<void> {
   const top = git(dir, 'rev-parse', '--show-toplevel') ?? fail(`${dir} isn't a git repo`);
   if (realpathSync(top) !== dir) fail(`${dir} isn't the top of its git repo (that's ${top})`);
   git(dir, 'rev-parse', '--verify', '-q', 'HEAD') ?? fail(`${dir} has no commits yet`);
-  if (git(dir, 'status', '--porcelain')) fail(`${dir} has uncommitted changes; commit or stash them first`);
+  const current = git(dir, 'branch', '--show-current');
+  // On its own branch, uncommitted changes are an earlier run's, whose commit failed: carry on with them.
+  if (git(dir, 'status', '--porcelain') && current !== BRANCH) fail(`${dir} has uncommitted changes; commit or stash them first`);
   checkNode();
   // It only lands in AGENTS.md's heading.
   const title = values.title ?? titleFromName(basename(dir).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
   if (title.includes('\n')) fail("--title can't contain newlines");
 
-  const current = git(dir, 'branch', '--show-current');
   const base = git(dir, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD')?.replace(/^origin\//, '');
   if (current !== BRANCH) {
     if (base && current !== base) warn(`${dir} is on ${current || 'a detached HEAD'}, not ${base}; ${BRANCH} starts from here`);
@@ -264,11 +271,13 @@ export async function adopt(argv: string[]): Promise<void> {
   const a: Adoption = { dir, title, brief: values['brief-file'] ? readBrief(values['brief-file']) : undefined, changed: new Set(), todo: [] };
   step(`Adopting ${dir} into the agent-kit layout, on ${BRANCH}`);
   addFiles(a);
-  if (a.changed.size) {
+  if (git(dir, 'status', '--porcelain')) {
     run('git', ['add', '-A'], { cwd: dir });
+    // What's staged, this run's and any an earlier run left when its commit failed.
+    const staged = git(dir, 'diff', '--cached', '--name-only')?.split('\n').filter(Boolean) ?? [];
     // Through the repo's own hooks, as every commit after it.
     run('git', ['commit', '-q', '-m', `chore: adopt the agent-kit layout (agent-kit ${KIT_VERSION})`], { cwd: dir });
-    for (const path of a.changed) console.log(`  + ${path}`);
+    for (const path of staged) console.log(`  + ${path}`);
   } else console.log('  nothing to add: the agent-kit layout is already here');
 
   // Every path the branch adds or changes, this run or an earlier one.
