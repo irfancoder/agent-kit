@@ -106,7 +106,7 @@ the design skill agent-kit used through v0.2.
   precision over expression, and always built code-first (no image comp).
 - **No one to ask:** `init`, `shape` and the build ask questions. Its rules let it infer
   from the brief when the user says to proceed, labelling what it inferred, so the
-  ticket points it at `.agent/BRIEF.md` and `.agent/GOAL.md` and has the bot proceed.
+  ticket points it at `.agent/BRIEF.md` and `.agent/GOAL.md` and has the agent proceed.
 - **Network:** the skill's engine is a binary that ships with it or downloads once into
   `~/.impeccable/bin/`. A new look fetches visual directions from the impeccable.style
   catalog, and sends an anonymous record of which were shown and picked unless
@@ -133,10 +133,10 @@ template, which still holds:
 - **Icons:** a linter can't see `aria-hidden` spread from an object, so the icons set it
   inline.
 
-## Running from Rakazo, and the CLI
+## Running on homenix, and the CLI
 
-Rakazo's bots can only invoke skills from Rakazo's skill list, so agent-kit is used as
-one skill, `SKILL.md` at the repo root. It holds only instructions.
+agent-kit is used as one skill, `SKILL.md` at the repo root, which homenix installs in
+`~/.claude/skills` for every Claude Code session there. It holds only instructions.
 
 The kit itself is a CLI run with `pnpm dlx github:irfancoder/agent-kit#semver:^0`. It's
 TypeScript, bundled

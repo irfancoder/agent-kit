@@ -92,7 +92,7 @@ try {
     const dir = join(work, name);
 
     console.log(`==> ${spec}: scaffold`);
-    // node-postgres also gets a brief, as a bot passes it (stdin).
+    // node-postgres also gets a brief, as an agent passes it (stdin).
     const brief = variant === 'node-postgres' ? ['--brief-file', '-', '--reason', 'selftest'] : [];
     const args = [join(KIT_DIR, 'dist/agent-kit.mjs'), dir, '--name', name, '--variant', variant, ...(db ? ['--db', db] : []), ...(ui ? ['--ui', ui] : []), ...brief, '--yes'];
     const log = join(work, `${name}.log`);

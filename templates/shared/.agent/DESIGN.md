@@ -1,6 +1,6 @@
 # Design
 
-Read by the Builder and the Evaluator before any UI work.
+Read by the Builder and the Reviewer before any UI work.
 
 ## The look
 
@@ -43,7 +43,7 @@ The app-screen scale (ratio 1.2 from 16px), in `tokens.css`:
 
 ## Design review
 
-The Evaluator runs both of impeccable's reviews on every UI ticket, against the running
+The Reviewer runs both of impeccable's reviews on every UI ticket, against the running
 app, once per screen the ticket changes, in light. Colours are single `light-dark()`
 tokens, so a screenshot in dark (`data-color-scheme="dark"` on `<html>`) checks the other
 scheme:
@@ -62,16 +62,16 @@ The ticket fails if any of these hold:
   control style it doesn't list.
 
 Put both scores and any open P2 findings in the PR review. Critique ends by asking what
-to improve next: answer `Questions skipped: Evaluator review`.
+to improve next: answer `Questions skipped: Reviewer review`.
 
 ## Setting the look (the design ticket)
 
 ### Before you start
 
-1. You need the **impeccable** skill (agent-kit's steps are written for v4.11.1). In Rakazo it's
-   in the bot's skill list; on your own machine,
+1. You need the **impeccable** skill (agent-kit's steps are written for v4.11.1). homenix
+   installs it in `~/.claude/skills`; on another machine,
    `npx impeccable@4.11.1 install --providers=claude --global --no-hooks` installs it.
-   If you don't have it, log a line with `pnpm agent log` saying so and stop. Don't
+   If you don't have it, append a line to `.agent/PROGRESS.md` saying so and stop. Don't
    improvise a design without it.
 2. Read `.agent/BRIEF.md` and `.agent/GOAL.md`. They are the owner's answers to
    impeccable's questions (who it's for, the job, the constraints, the tone): don't ask

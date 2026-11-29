@@ -50,22 +50,15 @@ API docs: http://127.0.0.1:3001/docs (Scalar) and `/openapi.json`.
 | `GOAL.md`               | Written by the Planner, then frozen. The Lead may only add clarifications                                                                                  |
 | `SPEC.md`               | Written by the Planner                                                                                                                                     |
 | `DECISIONS.md`          | Append-only: `YYYY-MM-DD — decision — reason`                                                                                                              |
-| `feature_list.json`     | Created by the Planner. Only the Evaluator flips `passes`. Items are never deleted or reworded. Must match `feature_list.schema.json` (`pnpm check:agent`) |
-| `PROGRESS.md`           | Append-only, one line per run: `date \| bot \| ticket \| what changed \| what's next`                                                                      |
-| `STATUS`                | One of `RUNNING`, `PAUSED_LIMIT`, `DONE`, `BLOCKED`. Only the Lead writes it                                                                               |
+| `feature_list.json`     | Created by the Planner. Only the Reviewer flips `passes`. Items are never deleted or reworded. Must match `feature_list.schema.json` (`pnpm check:agent`) |
+| `PROGRESS.md`           | Append-only, one line per run: `date \| role \| ticket \| what changed \| what's next`                                                                      |
+| `STATUS`                | One of `RUNNING`, `DONE`, `BLOCKED`. Only the Lead writes it                                                                               |
 | `COMPONENTS.md`         | The headless component library: where its docs are and how it's styled                                                                                     |
-| `DESIGN.md`             | Tokens, scale, mood, the design review and the design ticket's steps. Read by the Builder and the Evaluator                                                |
+| `DESIGN.md`             | Tokens, scale, mood, the design review and the design ticket's steps. Read by the Builder and the Reviewer                                                |
 | `SECURITY_CHECKLIST.md` | Every PR is checked against it                                                                                                                             |
 | `init.sh`               | One idempotent command from a fresh clone                                                                                                                  |
 
-Use `pnpm agent` rather than reading or editing these files by hand:
-
-- `pnpm agent status` gives a short summary: the status, the next ready feature, retries, `HEAD` and the last five `PROGRESS.md` lines. If it prints `STOP`, stop the run.
-- `pnpm agent show <id>` prints one feature.
-- `pnpm agent pass <id> [note]` and `pnpm agent unpass <id> [note]` set `passes` and log it. Only the Evaluator runs these.
-- `pnpm agent fail <id>` counts a failed attempt. When it prints `REPLAN`, send the feature back to the Planner.
-- `pnpm agent log '<bot> | <ticket> | <what changed> | <what's next>'` appends a `PROGRESS.md` line and adds the date for you.
-- `pnpm agent pause <reset time, ISO UTC>` pauses every worktree until a model limit resets.
+The tool that runs the agents (`crew` or `team` on homenix) brings its own commands for these files. Without one, read and edit them by hand, following the rules above.
 
 ## Rules for agents
 
@@ -75,4 +68,4 @@ Use `pnpm agent` rather than reading or editing these files by hand:
 4. **If a change alters a flow,** re-record that test's replay cache on purpose (`e2e:record`) and commit the cache in the same PR. Never delete a test to make the suite pass.
 5. **API changes start in `packages/contracts`.** `/openapi.json` must show the change.
 6. **Every new env var** goes into the env schema and `.env.example`.
-7. **Run `pnpm agent status` before working,** and log a line with `pnpm agent log` before stopping.
+7. **Read the `.agent/` state before working** (`STATUS`: stop if it's `DONE` or `BLOCKED`), and append a line to `PROGRESS.md` before stopping.
