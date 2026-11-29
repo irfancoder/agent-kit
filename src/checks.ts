@@ -7,6 +7,8 @@ import { E2E_CACHE, fail, KIT_DIR, output, warn } from './util.ts';
 export function layers(o: Options): string[] {
   const { stack, db = o.db } = VARIANT_LAYERS[o.variant];
   return [
+    // The agent team's files, which `agent-kit adopt` also brings to an existing repo.
+    join(KIT_DIR, 'templates/agent'),
     join(KIT_DIR, 'templates/shared'),
     join(KIT_DIR, 'templates', stack, 'base'),
     ...(db ? [join(KIT_DIR, 'templates', stack, `db-${db}`)] : []),
@@ -22,17 +24,26 @@ function majorMinor(version: string): [number, number] {
   return [Number(major), Number(minor)];
 }
 
+/** The template's package.json, which declares the Node.js and pnpm versions. */
+const templatePackage = () => JSON.parse(readFileSync(join(KIT_DIR, 'templates/shared/package.json'), 'utf8'));
+
+/** git, and the Node.js the template's scripts need (scripts/env.ts and the .agent/ check run on it). */
+export function checkNode(): void {
+  if (output('git', ['--version']) === null) fail('git is not installed');
+  const { engines } = templatePackage();
+  const [needMajor, needMinor] = majorMinor(engines.node);
+  const [major, minor] = majorMinor(process.versions.node);
+  if (major < needMajor || (major === needMajor && minor < needMinor))
+    fail(`Node.js ${engines.node} is needed (found ${process.version})`);
+}
+
 /** Everything that can fail before a file is written. Fills in o.owner for --github. */
 export function checkMachine(o: Options): void {
   if (existsSync(o.dir)) fail(`${o.dir} already exists`);
-  if (output('git', ['--version']) === null) fail('git is not installed');
+  checkNode();
 
-  // The versions the template declares. pnpm 10 and older can't switch to the declared major.
-  const pkg = JSON.parse(readFileSync(join(KIT_DIR, 'templates/shared/package.json'), 'utf8'));
-  const [needMajor, needMinor] = majorMinor(pkg.engines.node);
-  const [major, minor] = majorMinor(process.versions.node);
-  if (major < needMajor || (major === needMajor && minor < needMinor))
-    fail(`Node.js ${pkg.engines.node} is needed (found ${process.version})`);
+  // pnpm 10 and older can't switch to the declared major.
+  const pkg = templatePackage();
   const pnpm = output('pnpm', ['--version']) ?? fail('pnpm is not installed');
   const [pnpmMajor] = majorMinor(pkg.packageManager);
   if (majorMinor(pnpm)[0] !== pnpmMajor) fail(`pnpm ${pnpmMajor} is needed (found ${pnpm})`);

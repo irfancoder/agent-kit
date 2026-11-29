@@ -1,0 +1,6 @@
+{
+  "install": "pnpm install --frozen-lockfile",
+  "dev": "pnpm dev",
+  "health": "http://${HOST:-127.0.0.1}:${PORT:-3001}/healthz",
+  "ready": "web http://127.0.0.1:${WEB_PORT:-3000}  api http://${HOST:-127.0.0.1}:${PORT:-3001}  docs http://${HOST:-127.0.0.1}:${PORT:-3001}/docs"
+}

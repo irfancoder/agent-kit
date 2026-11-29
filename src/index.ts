@@ -1,3 +1,4 @@
+import { adopt } from './adopt.ts';
 import { checkMachine } from './checks.ts';
 import { publish } from './github.ts';
 import { getOptions } from './options.ts';
@@ -5,7 +6,9 @@ import { scaffold } from './scaffold.ts';
 import { KitError, step } from './util.ts';
 
 async function main(): Promise<void> {
-  const o = await getOptions(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (argv[0] === 'adopt') return adopt(argv.slice(1));
+  const o = await getOptions(argv);
   if (!o) return;
 
   step('Checking the machine');

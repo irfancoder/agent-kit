@@ -7,15 +7,17 @@
 //                                        the e2e runner run this)
 //   node scripts/env.ts --force          rewrite it after a change to .env.example, keeping
 //                                        its current values unless a flag changes them
-//   --port <n> --web-port <n>            the api's and the web app's ports
+//   --port <n> --web-port <n>            PORT and WEB_PORT (the api's and the web app's)
 //   --database <name>                    this checkout's database name
 //   --server <postgres URL>              the Postgres server (its database name is ignored)
 //
-// The main checkout keeps .env.example's ports and database (the project's name). A git
-// worktree gets free ports and its own database, <database>_<worktree folder>. Either
-// way, the Postgres server is --server, or the main checkout's (its .env, or
-// .env.example, which points at homenix's shared server). Database names are lowercase
-// letters, digits and underscores.
+// It works from whatever .env.example declares, so it fits any project: a port is any
+// PORT or <NAME>_PORT setting, and a database is any postgres:// URL. The main checkout
+// keeps .env.example's ports and databases. A git worktree gets free ports and its own
+// database, <database>_<worktree folder>. A local URL on one of .env.example's ports
+// (API_URL=http://127.0.0.1:3001) follows that port. The Postgres server is --server,
+// or the main checkout's (its .env, or .env.example). Database names are lowercase
+// letters, digits and underscores. With no .env.example, there's nothing to write.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -24,6 +26,7 @@ import { basename, dirname, join } from 'node:path';
 import { parseArgs, parseEnv } from 'node:util';
 
 const POSTGRES_URL = /^(\w+)=(postgres(?:ql)?:\/\/.+)$/gm;
+const PORT_KEY = /^(\w+_)?PORT$/;
 // Postgres names are at most 63 bytes, and e2e runs add `_e2e`.
 const MAX_NAME = 63 - '_e2e'.length;
 
@@ -74,23 +77,32 @@ function databaseName(raw: string): string {
 
 const root = join(import.meta.dirname, '..');
 const target = join(root, '.env');
-if (flags.force || !existsSync(target)) {
+const examplePath = join(root, '.env.example');
+if (!existsSync(examplePath)) {
+  if (flags.force) console.error('env: no .env.example, so no .env to write');
+} else if (flags.force || !existsSync(target)) {
   // The main checkout is the one whose .git folder is the repo's common git dir.
   const [top = '', common = ''] = git(root, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir').split('\n');
   const main = dirname(common);
   const worktree = top !== '' && top !== main;
   const read = (file: string) => (existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {});
+  const example = readFileSync(examplePath, 'utf8');
+  const defaults = parseEnv(example);
   const mainEnv = worktree ? read(join(main, '.env')) : {};
   // --force keeps what the current .env already says, unless a flag changes it.
   const current = read(target);
 
   // Ports: a flag, else the current one, else a free one in a worktree (only the ones
   // still needed), else .env.example's.
-  const wanted = { PORT: flags.port ?? current.PORT, WEB_PORT: flags['web-port'] ?? current.WEB_PORT };
-  const missing = worktree ? (Object.keys(wanted) as (keyof typeof wanted)[]).filter((k) => wanted[k] === undefined) : [];
+  const given: Record<string, string | undefined> = { PORT: flags.port, WEB_PORT: flags['web-port'] };
+  const wanted: Record<string, string | undefined> = {};
+  for (const key of Object.keys(defaults).filter((k) => PORT_KEY.test(k))) wanted[key] = given[key] ?? current[key];
+  const missing = worktree ? Object.keys(wanted).filter((k) => wanted[k] === undefined) : [];
   for (const [i, port] of (await freePorts(missing.length)).entries()) wanted[missing[i]!] = String(port);
+  // .env.example's port -> this checkout's, for the local URLs that point at it.
+  const moved = new Map(Object.entries(wanted).flatMap(([key, port]) => (port ? [[defaults[key], port] as const] : [])));
 
-  let env = readFileSync(join(root, '.env.example'), 'utf8')
+  const env = example
     .replace(POSTGRES_URL, (_, key: string, value: string) => {
       const own = decodeURIComponent(new URL(value).pathname.slice(1));
       const was = current[key] && decodeURIComponent(new URL(current[key]).pathname.slice(1));
@@ -98,22 +110,18 @@ if (flags.force || !existsSync(target)) {
       url.pathname = `/${databaseName(flags.database ?? was ?? (worktree ? `${own}_${basename(top)}` : own))}`;
       return `${key}=${url.href}`;
     })
-    // Every other setting keeps the current .env's value, as long as .env.example still has it.
-    .replace(/^(\w+)=(.*)$/gm, (line, key: string) =>
-      key in wanted || /^\w+=postgres(ql)?:\/\//.test(line) || current[key] === undefined ? line : `${key}=${current[key]}`,
-    );
-  for (const [key, port] of Object.entries(wanted)) {
-    if (port === undefined) continue;
-    env = env.replace(new RegExp(`^${key}=.*$`, 'm'), `${key}=${port}`);
-  }
-  if (wanted.PORT !== undefined) {
-    const port = wanted.PORT;
-    env = env.replace(/^API_URL=(.*)$/m, (_, value: string) => {
-      const url = new URL(value);
-      url.port = port;
-      return `API_URL=${url.origin}`;
+    .replace(/^(\w+)=(.*)$/gm, (line, key: string, value: string) => {
+      if (/^\w+=postgres(ql)?:\/\//.test(line)) return line;
+      if (key in wanted) return wanted[key] === undefined ? line : `${key}=${wanted[key]}`;
+      const local = /^https?:\/\/(127\.0\.0\.1|localhost):(\d+)/.exec(value);
+      if (local && moved.has(local[2]!)) {
+        const url = new URL(value);
+        url.port = moved.get(local[2]!)!;
+        return `${key}=${value.endsWith('/') ? url.href : url.href.replace(/\/$/, '')}`;
+      }
+      // Every other setting keeps the current .env's value, as long as .env.example still has it.
+      return current[key] === undefined ? line : `${key}=${current[key]}`;
     });
-  }
 
   try {
     // Without --force, never overwrite: another run (init.sh and a hook at once) may have

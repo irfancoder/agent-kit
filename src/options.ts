@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { fail } from './util.ts';
 
 const USAGE = `agent-kit [dir] [options]
+agent-kit adopt [dir] [options]   (an existing repo: agent-kit adopt --help)
 
 Creates a project in IRFANCODER's stack, ready for an agent team.
 
@@ -58,7 +59,7 @@ export interface Options {
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
-function titleFromName(name: string): string {
+export function titleFromName(name: string): string {
   return name.replace(/(^|-)([a-z0-9])/g, (_, dash: string, c: string) => (dash ? ' ' : '') + c.toUpperCase());
 }
 
@@ -90,7 +91,7 @@ export function describe(o: Options): string {
   return `${o.db ? `${o.variant} with ${o.db}` : o.variant}, ${o.ui}`;
 }
 
-function readBrief(path: string): string {
+export function readBrief(path: string): string {
   try {
     return readFileSync(path === '-' ? 0 : path, 'utf8');
   } catch {
