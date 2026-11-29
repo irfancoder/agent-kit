@@ -282,6 +282,7 @@ var BRANCH = "agent-kit/adopt";
 var CHECK = "node scripts/check-agent-state.ts";
 var HAS_CHECK = /check-agent-state|check:agent/;
 var MARKER = "<!-- agent-kit:begin";
+var SCAFFOLDED = "Scaffolded by agent-kit";
 var AGENT_LAYER = join3(KIT_DIR, "templates/agent");
 var ADOPT_LAYER = join3(KIT_DIR, "templates/adopt");
 var git = (dir, ...args) => output("git", ["-C", dir, ...args]);
@@ -411,8 +412,7 @@ Guide for people and agents working in this repo. Adopted into the agent-kit lay
 <!-- F-000: how this repo does things. -->
 
 ${section}`;
-  const hasRules = (text) => text.includes(MARKER) || text.includes("Scaffolded by agent-kit");
-  if (!add(a, "AGENTS.md", agents) && !hasRules(read(a, "AGENTS.md"))) append(a, "AGENTS.md", `
+  if (!add(a, "AGENTS.md", agents) && ![MARKER, SCAFFOLDED].some((s) => read(a, "AGENTS.md").includes(s))) append(a, "AGENTS.md", `
 ${section}`);
   if (!add(a, "CLAUDE.md", "@AGENTS.md\n") && !read(a, "CLAUDE.md").includes("@AGENTS.md")) append(a, "CLAUDE.md", "\n@AGENTS.md\n");
   const ignored = existsSync2(join3(a.dir, ".gitignore")) ? read(a, ".gitignore").split("\n").map((l) => l.trim()) : [];
@@ -498,8 +498,9 @@ async function adopt(argv) {
   addFiles(a);
   if (git(dir, "status", "--porcelain")) {
     run("git", ["add", "-A"], { cwd: dir });
+    const staged = git(dir, "diff", "--cached", "--name-only")?.split("\n").filter(Boolean) ?? [];
     run("git", ["commit", "-q", "-m", `chore: adopt the agent-kit layout (agent-kit ${KIT_VERSION})`], { cwd: dir });
-    for (const path of a.changed) console.log(`  + ${path}`);
+    for (const path of staged) console.log(`  + ${path}`);
   } else console.log("  nothing to add: the agent-kit layout is already here");
   const added = base && git(dir, "diff", "--name-only", `origin/${base}...HEAD`)?.split("\n").filter(Boolean) || [...a.changed];
   const pr = values.pr ? openPr(a, base ?? "main", added) : "";

@@ -28,6 +28,8 @@ const CHECK = 'node scripts/check-agent-state.ts';
 /** The .agent/ check, as adopt adds it or as a scaffolded project runs it (pnpm check:agent). */
 const HAS_CHECK = /check-agent-state|check:agent/;
 const MARKER = '<!-- agent-kit:begin';
+/** The intro line of a scaffolded project's AGENTS.md (templates/shared/AGENTS.md), which has the rules already. */
+const SCAFFOLDED = 'Scaffolded by agent-kit';
 /** templates/agent: the agent team's files, the same ones a scaffolded project gets. */
 const AGENT_LAYER = join(KIT_DIR, 'templates/agent');
 /** templates/adopt: stack-free versions of templates/shared files that are tied to the stack. */
@@ -173,8 +175,7 @@ function addFiles(a: Adoption): void {
   const section = readFileSync(join(ADOPT_LAYER, 'AGENTS.section.md'), 'utf8');
   const agents = `# ${a.title}\n\nGuide for people and agents working in this repo. Adopted into the agent-kit layout.\n\n## Layout\n\n<!-- F-000: what lives where. -->\n\n## Commands\n\n<!-- F-000: install, run, test, and run a hook by hand. -->\n\n## Conventions\n\n<!-- F-000: how this repo does things. -->\n\n${section}`;
   // A project agent-kit scaffolded has these rules already, in its own words.
-  const hasRules = (text: string) => text.includes(MARKER) || text.includes('Scaffolded by agent-kit');
-  if (!add(a, 'AGENTS.md', agents) && !hasRules(read(a, 'AGENTS.md'))) append(a, 'AGENTS.md', `\n${section}`);
+  if (!add(a, 'AGENTS.md', agents) && ![MARKER, SCAFFOLDED].some((s) => read(a, 'AGENTS.md').includes(s))) append(a, 'AGENTS.md', `\n${section}`);
   if (!add(a, 'CLAUDE.md', '@AGENTS.md\n') && !read(a, 'CLAUDE.md').includes('@AGENTS.md')) append(a, 'CLAUDE.md', '\n@AGENTS.md\n');
 
   const ignored = existsSync(join(a.dir, '.gitignore')) ? read(a, '.gitignore').split('\n').map((l) => l.trim()) : [];
@@ -272,9 +273,11 @@ export async function adopt(argv: string[]): Promise<void> {
   addFiles(a);
   if (git(dir, 'status', '--porcelain')) {
     run('git', ['add', '-A'], { cwd: dir });
+    // What's staged, this run's and any an earlier run left when its commit failed.
+    const staged = git(dir, 'diff', '--cached', '--name-only')?.split('\n').filter(Boolean) ?? [];
     // Through the repo's own hooks, as every commit after it.
     run('git', ['commit', '-q', '-m', `chore: adopt the agent-kit layout (agent-kit ${KIT_VERSION})`], { cwd: dir });
-    for (const path of a.changed) console.log(`  + ${path}`);
+    for (const path of staged) console.log(`  + ${path}`);
   } else console.log('  nothing to add: the agent-kit layout is already here');
 
   // Every path the branch adds or changes, this run or an earlier one.

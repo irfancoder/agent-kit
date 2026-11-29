@@ -76,6 +76,16 @@ function leftovers(dir: string, needles = ['kitapp', 'Kit App']): string[] {
     });
 }
 
+/** A git repo of these files, in one commit. */
+function initRepo(dir: string, files: Record<string, string>, log: string): boolean {
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(join(dir, file, '..'), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  }
+  return sh('git', ['init', '-q', '-b', 'main'], dir, log) && sh('git', ['add', '-A'], dir, log) && sh('git', ['commit', '-q', '-m', 'app'], dir, log);
+}
+const adoptIn = (dir: string, log: string) => sh('node', [join(KIT_DIR, 'dist/agent-kit.mjs'), 'adopt', dir], dir, log);
+
 /** agent-kit adopt on an existing repo: lefthook, its own AGENTS.md, a .env.example. */
 function selftestAdopt(): void {
   const dir = join(work, 'existing-app');
@@ -86,11 +96,8 @@ function selftestAdopt(): void {
     'lefthook.yml': 'pre-commit:\n  commands:\n    lint:\n      run: echo lint\n',
     'AGENTS.md': '# Existing App\n\nThe rules we already had.\n',
   };
-  mkdirSync(dir);
-  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
-  const adopt = () => sh('node', [join(KIT_DIR, 'dist/agent-kit.mjs'), 'adopt', dir], dir, log);
-  if (!sh('git', ['init', '-q', '-b', 'main'], dir, log) || !sh('git', ['add', '-A'], dir, log) || !sh('git', ['commit', '-q', '-m', 'app'], dir, log))
-    return fail('adopt', log);
+  const adopt = () => adoptIn(dir, log);
+  if (!initRepo(dir, files, log)) return fail('adopt', log);
   // The first run's commit fails (a hook says no); the second carries on with what it left.
   const hooks = join(work, 'failing-hooks');
   mkdirSync(hooks);
@@ -128,10 +135,6 @@ function selftestAdopt(): void {
 function selftestAdoptScaffolded(): void {
   const dir = join(work, 'older-project');
   const log = join(work, 'adopt-scaffolded.log');
-  mkdirSync(join(dir, '.agent'), { recursive: true });
-  mkdirSync(join(dir, 'scripts'));
-  for (const f of ['.agent/STATUS', '.agent/feature_list.schema.json', 'scripts/check-agent-state.ts'])
-    writeFileSync(join(dir, f), readFileSync(join(KIT_DIR, 'templates/agent', f)));
   const files: Record<string, string> = {
     'package.json': '{ "name": "older-project", "type": "module", "scripts": { "check:agent": "node scripts/check-agent-state.ts" } }\n',
     'AGENTS.md': '# Older Project\n\nGuide for people and agents working in this repo. Scaffolded by agent-kit.\n\n## Rules for agents\n',
@@ -139,10 +142,9 @@ function selftestAdoptScaffolded(): void {
     '.agent/init.sh': '#!/usr/bin/env bash\npnpm dev\n',
     '.agent/feature_list.json': '[]\n',
   };
-  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
-  if (!sh('git', ['init', '-q', '-b', 'main'], dir, log) || !sh('git', ['add', '-A'], dir, log) || !sh('git', ['commit', '-q', '-m', 'app'], dir, log) ||
-    !sh('node', [join(KIT_DIR, 'dist/agent-kit.mjs'), 'adopt', dir], dir, log))
-    return fail('adopt-scaffolded', log);
+  const kept = ['.agent/STATUS', '.agent/feature_list.schema.json', 'scripts/check-agent-state.ts'];
+  const all = { ...files, ...Object.fromEntries(kept.map((f) => [f, readFileSync(join(KIT_DIR, 'templates/agent', f), 'utf8')])) };
+  if (!initRepo(dir, all, log) || !adoptIn(dir, log)) return fail('adopt-scaffolded', log);
   for (const [file, text] of Object.entries(files))
     if (readFileSync(join(dir, file), 'utf8') !== text) fail(`adopt-scaffolded:${file} changed`);
   if (!existsSync(join(dir, 'scripts/env.ts'))) fail('adopt-scaffolded:no scripts/env.ts');
