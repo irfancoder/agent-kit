@@ -11,6 +11,13 @@ export const E2E_CACHE = join('packages', 'e2e', '.e2e', 'cache');
 
 export class KitError extends Error {}
 
+/** Today, as YYYY-MM-DD, for the .agent/ logs. */
+export const today = (): string => new Date().toISOString().slice(0, 10);
+
+/** .agent/BRIEF.md with the owner's brief, word for word. */
+export const briefFile = (brief: string): string =>
+  `# Brief\n\n<!-- The owner's brief, word for word. Received ${today()}. -->\n\n${brief}`;
+
 /** Stops the run with a message for the user (no stack trace). */
 export function fail(message: string): never {
   throw new KitError(message);
@@ -32,7 +39,7 @@ export function run(cmd: string, args: string[], options: SpawnSyncOptions = {})
 }
 
 /** Runs a command quietly and returns its stdout, or null if it failed or isn't installed. */
-export function output(cmd: string, args: string[]): string | null {
-  const result = spawnSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+export function output(cmd: string, args: string[], cwd?: string): string | null {
+  const result = spawnSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   return result.status === 0 ? String(result.stdout).trim() : null;
 }

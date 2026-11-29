@@ -5,6 +5,7 @@
 //   pnpm test                          all variants
 //   pnpm test node-postgres            one variant[:db][+ui]: hono-cloudflare:d1 picks a
 //                                      database, node-postgres+ui-sdk a component library
+//   pnpm test adopt                    only agent-kit adopt, on a made-up existing repo
 //   KEEP=1 pnpm test                   keep the projects to look at
 //
 // Needs the e2e browser (pnpm --dir <project>/packages/e2e exec e2e-web install
@@ -16,11 +17,11 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseEnv } from 'node:util';
 import { UIS } from '../src/options.ts';
-import { E2E_CACHE, KIT_DIR } from '../src/util.ts';
+import { E2E_CACHE, KIT_DIR, output } from '../src/util.ts';
 
 const variants = process.argv.slice(2).length
   ? process.argv.slice(2)
-  : ['node-postgres', 'node-sqlite', 'hono-cloudflare:hyperdrive+ui-sdk', 'hono-cloudflare:d1'];
+  : ['adopt', 'node-postgres', 'node-sqlite', 'hono-cloudflare:hyperdrive+ui-sdk', 'hono-cloudflare:d1'];
 const work = mkdtempSync(join(tmpdir(), 'agent-kit-selftest-'));
 const failed: string[] = [];
 
@@ -75,6 +76,46 @@ function leftovers(dir: string, needles = ['kitapp', 'Kit App']): string[] {
     });
 }
 
+/** agent-kit adopt on an existing repo: lefthook, its own AGENTS.md, a .env.example. */
+function selftestAdopt(): void {
+  const dir = join(work, 'existing-app');
+  const log = join(work, 'adopt.log');
+  const files: Record<string, string> = {
+    'package.json': '{ "name": "existing-app", "scripts": { "dev": "node server.js" } }\n',
+    '.env.example': 'PORT=4000\nADMIN_PORT=4100\nAPI_URL=http://127.0.0.1:4000/api\nDATABASE_URL=postgres://dev:dev@127.0.0.1:5432/existing\n',
+    'lefthook.yml': 'pre-commit:\n  commands:\n    lint:\n      run: echo lint\n',
+    'AGENTS.md': '# Existing App\n\nThe rules we already had.\n',
+  };
+  mkdirSync(dir);
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
+  const adopt = () => sh('node', [join(KIT_DIR, 'dist/agent-kit.mjs'), 'adopt', dir], dir, log);
+  if (!sh('git', ['init', '-q', '-b', 'main'], dir, log) || !sh('git', ['add', '-A'], dir, log) || !sh('git', ['commit', '-q', '-m', 'app'], dir, log) || !adopt())
+    return fail('adopt', log);
+
+  const read = (file: string) => readFileSync(join(dir, file), 'utf8');
+  if (!sh('node', ['scripts/check-agent-state.ts'], dir, log)) fail('adopt:.agent/ check', log);
+  if (!read('lefthook.yml').includes('run: node scripts/check-agent-state.ts')) fail("adopt:the .agent/ check isn't in lefthook's pre-commit");
+  if (!read('AGENTS.md').startsWith(files['AGENTS.md']!) || !read('AGENTS.md').includes('<!-- agent-kit:begin')) fail('adopt:AGENTS.md lost its text or got no agent section');
+  if (JSON.parse(read('.agent/feature_list.json'))[0]?.id !== 'F-000') fail('adopt:no F-000');
+  if (!read('.agent/project.json').includes('"dev": "npm run dev"')) fail("adopt:project.json didn't pick up the dev script");
+  const left = leftovers(dir);
+  if (left.length) fail(`adopt:placeholders in ${left.map((p) => relative(dir, p)).join(', ')}`);
+
+  // A second run adds nothing.
+  const head = () => output('git', ['-C', dir, 'rev-parse', 'HEAD']);
+  const before = head();
+  if (!adopt() || head() !== before) fail('adopt:a second run changed the repo', log);
+
+  // A worktree gets its own ports, local URLs and database, from whatever .env.example declares.
+  const tree = join(work, 'existing-app-wt', 'feat-F-001');
+  if (!sh('git', ['worktree', 'add', '-q', '-b', 'feat/F-001', tree], dir, log) || !sh('node', ['scripts/env.ts'], dir, log) || !sh('node', ['scripts/env.ts'], tree, log))
+    return fail('adopt:worktree', log);
+  const [mainEnv, treeEnv] = [dir, tree].map((d) => parseEnv(readFileSync(join(d, '.env'), 'utf8')));
+  for (const key of ['PORT', 'ADMIN_PORT', 'API_URL', 'DATABASE_URL'])
+    if (mainEnv[key] === treeEnv[key]) fail(`adopt:worktree shares ${key} with the main checkout`);
+  if (treeEnv.API_URL !== `http://127.0.0.1:${treeEnv.PORT}/api`) fail(`adopt:API_URL didn't follow PORT (${treeEnv.API_URL})`);
+}
+
 try {
   console.log('==> Building the CLI');
   const buildLog = join(work, 'build.log');
@@ -85,6 +126,11 @@ try {
     fail("dist/ doesn't match src/; commit the rebuilt dist/");
 
   for (const spec of variants) {
+    if (spec === 'adopt') {
+      console.log('==> adopt: an existing repo');
+      selftestAdopt();
+      continue;
+    }
     // variant[:db][+ui]; no +ui tests the CLI's default library.
     const [layers, ui] = spec.split('+');
     const [variant, db] = layers.split(':');

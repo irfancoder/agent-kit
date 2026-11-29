@@ -11,7 +11,7 @@ import {
 import { basename, join, relative, sep } from 'node:path';
 import { layers } from './checks.ts';
 import { describe, type Options } from './options.ts';
-import { E2E_CACHE, KIT_DIR, KIT_VERSION, run, step } from './util.ts';
+import { briefFile, E2E_CACHE, KIT_DIR, KIT_VERSION, run, step, today } from './util.ts';
 
 const SKIP = new Set(['node_modules', '.turbo', 'dist']);
 
@@ -80,16 +80,12 @@ function copyTemplates(o: Options): void {
 /** Writes the owner's brief, word for word, and logs the variant and the run. */
 function recordBrief(o: Options): void {
   if (o.brief === undefined) return;
-  const today = new Date().toISOString().slice(0, 10);
   const agent = join(o.dir, '.agent');
-  writeFileSync(
-    join(agent, 'BRIEF.md'),
-    `# Brief\n\n<!-- The owner's brief, word for word. Received ${today}. -->\n\n${o.brief}`,
-  );
-  appendFileSync(join(agent, 'DECISIONS.md'), `${today} — stack: ${describe(o)} — ${o.reason ?? 'the defaults'}\n`);
+  writeFileSync(join(agent, 'BRIEF.md'), briefFile(o.brief));
+  appendFileSync(join(agent, 'DECISIONS.md'), `${today()} — stack: ${describe(o)} — ${o.reason ?? 'the defaults'}\n`);
   appendFileSync(
     join(agent, 'PROGRESS.md'),
-    `${today} | lead | kickstart | scaffolded via agent-kit ${KIT_VERSION} with the brief | Planner: GOAL, SPEC and feature list\n`,
+    `${today()} | lead | kickstart | scaffolded via agent-kit ${KIT_VERSION} with the brief | Planner: GOAL, SPEC and feature list\n`,
   );
 }
 

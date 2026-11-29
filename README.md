@@ -20,6 +20,7 @@ copy or link to any MOF code or assets.
 - [Start a project](#start-a-project)
   - [With Claude Code: the agent-kit skill](#with-claude-code-the-agent-kit-skill)
   - [From the command line](#from-the-command-line)
+  - [An existing repo: agent-kit adopt](#an-existing-repo-agent-kit-adopt)
 - [Run it](#run-it)
 - [A project's life with an agent team](#a-projects-life-with-an-agent-team)
 - [Everyday commands](#everyday-commands)
@@ -135,6 +136,41 @@ of asking. It:
 push would fail.
 The last lines printed are `PROJECT_DIR=`, `PROJECT_REPO=` and `PROJECT_ISSUE=`.
 
+### An existing repo: agent-kit adopt
+
+A repo that wasn't made by agent-kit can still get an agent team. `agent-kit adopt`
+adds the agent-kit layout to it, so `crew` (or `team`) can work on it:
+
+```bash
+pnpm --config.dlx-cache-max-age=0 dlx github:irfancoder/agent-kit#semver:^0 adopt ~/workspace/<repo> --pr
+```
+
+In homenix, `crew adopt <repo>` runs this for you. It never overwrites a file, and it
+commits on the branch `agent-kit/adopt`, never on the default branch. It adds:
+
+- `.agent/`: the coordination files, a stack-free `SPEC.md` and `SECURITY_CHECKLIST.md`,
+  `init.sh`, and `project.json` (how to run the app; see [Run it](#run-it)).
+- `scripts/env.ts` and `scripts/check-agent-state.ts`, plain Node with no dependencies.
+  A new `scripts/` folder gets `{"type": "module"}`, so Node doesn't warn in a CommonJS repo.
+- The agent rules in `AGENTS.md`, between `<!-- agent-kit:begin -->` markers, appended to
+  the repo's own (or a new `AGENTS.md`, and `@AGENTS.md` in `CLAUDE.md`).
+- The `.agent/` check in the repo's pre-commit hook: lefthook's `commands:` or husky's
+  `.husky/pre-commit`.
+- `.env` and `.agent/logs/` in `.gitignore`.
+
+What it can't work out becomes the first item in `feature_list.json`, `F-000`, which the
+team does before anything else: the dev command and health URL in `project.json`, a
+`.env.example` with the app's ports, a pre-commit hook if the repo has none, and this
+repo's layout and conventions in `AGENTS.md`. `install` and `dev` are filled in when the
+lockfile and `package.json` say what they are. `--pr` pushes the branch and opens a pull
+request; merge it, then `crew start`. Run it again to pick up where it stopped.
+
+```text
+agent-kit adopt [dir] [--title <title>] [--brief-file <path|->] [--pr]
+```
+
+The last lines printed are `PROJECT_DIR=` and `PROJECT_PR=`.
+
 ## Run it
 
 In the new project:
@@ -143,8 +179,11 @@ In the new project:
 ./.agent/init.sh
 ```
 
-It starts the api and the web app against the database in `.env`, and waits until the api answers. It's
-safe to run again; it reuses whatever is already running. Then open:
+It writes `.env` if it's missing, installs, starts the api and the web app against the
+database in `.env`, and waits until the api answers. It's safe to run again; it reuses
+whatever is already running. The commands come from `.agent/project.json`: `install`,
+`dev`, `health` (a URL that answers once the app is up) and `ready` (what it prints
+then), with `${VAR}` and `${VAR:-default}` filled in from `.env`. Then open:
 
 - the web app: http://127.0.0.1:3000
 - the api's docs: http://127.0.0.1:3001/docs (Scalar), from `/openapi.json`
@@ -171,7 +210,9 @@ each checkout's `.env`, and tools that run agents on a project use it rather tha
 `.env` themselves. The first time a worktree runs `init.sh`, `pnpm dev` or the pre-push
 hook, `scripts/env.ts` writes its `.env` from `.env.example`: the same Postgres server as
 the main checkout, the worktree's own database (`<database>_<worktree folder>`, for
-example `kedai_stock_feat_f_012`), and free ports for `PORT` and `WEB_PORT`.
+example `kedai_stock_feat_f_012`), and free ports for every port it declares (`PORT`,
+`WEB_PORT`, or any `<NAME>_PORT`). A local URL on one of those ports, such as `API_URL`,
+follows it. A repo without `.env.example` gets no `.env`.
 
 ```text
 node scripts/env.ts [--force] [--port <n>] [--web-port <n>] [--database <name>] [--server <postgres URL>]
@@ -337,6 +378,8 @@ to add a component.
 
 ## Troubleshooting
 
+- **`init.sh` says `project.json` needs its dev command and health URL:** fill them in
+  (an adopted repo leaves them to `F-000`).
 - **`init.sh` says the api didn't answer:** read `.agent/logs/dev.log`. The usual causes
   are a port already in use (change it in `.env`) or a database URL in `.env` that
   doesn't reach a running Postgres.

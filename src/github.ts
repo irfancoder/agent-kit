@@ -6,6 +6,18 @@ const PLAN_ISSUE = `Read \`AGENTS.md\`, then plan the project from \`.agent/BRIE
 
 Then open the issues the team works from, each labelled \`ready\` once nothing it depends on is still open: the design ticket first (its steps: "Setting the look" in \`.agent/DESIGN.md\`), then one per feature. For a question only the owner can answer, comment here with your recommendation and add \`needs-decision\`.`;
 
+/** The labels the team works with: `ready` for issues it can pick up, `needs-decision` for the owner. */
+export function ensureLabels(slug: string): void {
+  for (const [label, color, description] of [
+    ['ready', '0e8a16', 'Can be picked up now'],
+    ['needs-decision', 'd93f0b', 'Waiting on the owner'],
+  ]) {
+    run('gh', ['label', 'create', label, '--repo', slug, '--color', color, '--description', description, '--force'], {
+      stdio: 'ignore',
+    });
+  }
+}
+
 /** Creates the private repo, pushes main (through the pre-push hook), and opens the Planner's issue. */
 export function publish(o: Options): { repo: string; issue: string } {
   const here = { cwd: o.dir };
@@ -15,14 +27,7 @@ export function publish(o: Options): { repo: string; issue: string } {
   const slug = `${o.owner}/${o.name}`;
   step(`Creating github.com/${slug}`);
   run('gh', ['repo', 'create', slug, '--private', '--source', '.', '--remote', 'origin', '--push'], here);
-  for (const [label, color, description] of [
-    ['ready', '0e8a16', 'Can be picked up now'],
-    ['needs-decision', 'd93f0b', 'Waiting on the owner'],
-  ]) {
-    run('gh', ['label', 'create', label, '--repo', slug, '--color', color, '--description', description, '--force'], {
-      stdio: 'ignore',
-    });
-  }
+  ensureLabels(slug);
   const repo = `https://github.com/${slug}`;
   const issue =
     output('gh', ['issue', 'create', '--repo', slug, '--label', 'ready', '--title', 'Plan the project from the brief', '--body', PLAN_ISSUE]) ??
