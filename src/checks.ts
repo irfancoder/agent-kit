@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { dbEnvVar, type Options, VARIANT_LAYERS } from './options.ts';
+import { type Options, usesPostgres, VARIANT_LAYERS } from './options.ts';
 import { E2E_CACHE, fail, KIT_DIR, output, warn } from './util.ts';
 
 /** Paths of the template layers for these options, in copy order. */
@@ -10,6 +10,8 @@ export function layers(o: Options): string[] {
     join(KIT_DIR, 'templates/shared'),
     join(KIT_DIR, 'templates', stack, 'base'),
     ...(db ? [join(KIT_DIR, 'templates', stack, `db-${db}`)] : []),
+    // Files every Postgres variant shares, whichever stack it's on.
+    ...(usesPostgres(o) ? [join(KIT_DIR, 'templates/postgres')] : []),
     join(KIT_DIR, 'templates/ui', o.ui ?? ''),
   ];
 }
@@ -35,10 +37,14 @@ export function checkMachine(o: Options): void {
   const [pnpmMajor] = majorMinor(pkg.packageManager);
   if (majorMinor(pnpm)[0] !== pnpmMajor) fail(`pnpm ${pnpmMajor} is needed (found ${pnpm})`);
 
-  if (dbEnvVar(o) && !process.env.DATABASE_URL) {
-    // The first push runs e2e, which needs the database.
-    if (o.github) fail('set DATABASE_URL to a Postgres you provide (the first push runs e2e against it)');
-    warn("DATABASE_URL isn't set; point the database URL in the project's .env at a Postgres you provide");
+  if (o.github && usesPostgres(o)) {
+    // The first push runs e2e against the database, so check the server answers before
+    // anything is created.
+    const url = new URL(process.env.DATABASE_URL ?? 'postgres://127.0.0.1:5432');
+    const port = url.port || '5432';
+    const probe = `require('net').connect(${port}, ${JSON.stringify(url.hostname)}).on('connect', () => process.exit(0)).on('error', () => process.exit(1)).setTimeout(3000, () => process.exit(1))`;
+    if (output(process.execPath, ['-e', probe]) === null)
+      fail(`no Postgres answers at ${url.hostname}:${port} (homenix's shared server, or DATABASE_URL), and the first push runs e2e against it`);
   }
 
   if (o.github) {

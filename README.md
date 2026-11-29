@@ -45,7 +45,7 @@ Every machine or bot environment that runs it needs:
 | pnpm | 12 | Fetches and runs the CLI; workspaces and the catalog in projects |
 | git | any recent | pnpm fetches the CLI with it; it makes the project's first commit |
 | gh | signed in (only for `--github`) | Creates the project's private repo and its first issue |
-| Postgres | a URL in `DATABASE_URL` (not for `node-sqlite` or `--db d1`) | The project's database. You provide it: a local install, a container or a hosted database. Its role needs `CREATEDB`, for the e2e database. Required with `--github`, since the first push runs e2e |
+| Postgres | homenix's shared server (not for `node-sqlite` or `--db d1`) | One server for every project and worktree: `postgres://dev:dev@127.0.0.1:5432`, the `dev` role homenix provisions. Each checkout gets its own database on it, created on first use, so the role needs `CREATEDB`. Set `DATABASE_URL` to use another server; its database name is ignored |
 | Claude Code | signed in with `claude` | Records e2e agent steps, on your Claude Max plan |
 
 **In Rakazo,** add two skills to the bot's skill list:
@@ -113,11 +113,11 @@ agent-kit [dir] [options]
 With `--yes`, or when nobody is at a terminal (a bot, CI), it uses the defaults instead
 of asking. It:
 1. checks the machine and stops before creating anything if it isn't ready (wrong Node
-   or pnpm, a taken folder or repo name, or `--github` on a Postgres variant without
-   `DATABASE_URL`);
+   or pnpm, or a taken folder or repo name);
 2. copies the template, putting your name and title in place of the `kitapp` /
    `Kit App` placeholders;
-3. creates `.env` from `.env.example` (pointing it at `DATABASE_URL` when that's set),
+3. writes `.env` with the project's `scripts/env.ts`: a database named after the project
+   (`kedai_stock`) on homenix's Postgres, or on the `DATABASE_URL` server if that's set,
    writes the brief if you gave one, and installs
    dependencies;
 4. makes one commit, `chore: scaffold via agent-kit <version>`, on `main`, through the
@@ -146,14 +146,36 @@ safe to run again; it reuses whatever is already running. Then open:
 To stop the dev servers: `kill $(cat .agent/logs/dev.pid)`.
 
 `node-sqlite` keeps its database in a file (`DATABASE_PATH` in `.env`) and needs nothing
-running; e2e runs use a fresh file in a temp dir. agent-kit never starts a Postgres. The
-Postgres variants read its URL from `.env`:
-`DATABASE_URL` for `node-postgres`,
+running; e2e runs use a fresh file in a temp dir. agent-kit never starts a Postgres: the
+Postgres variants use the one server homenix provisions, and agent-kit owns their
+databases on it. Their URL is in `.env`: `DATABASE_URL` for `node-postgres`,
 `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` for `--db hyperdrive`, where
-Wrangler requires a password in the URL. The e2e tests drop and recreate `<database>_e2e` on the same server on each run.
+Wrangler requires a password in the URL. `apps/api/scripts/pg-db.ts` manages them: the
+dev script runs it to create the database if it's missing, e2e runs use it to drop and
+recreate `<database>_e2e`, and `pg-db.ts --drop` deletes both.
 
 Ports are set in `.env` (`WEB_PORT`, `PORT`). Change them there if 3000 or 3001 are
 taken, and keep `API_URL` in step.
+
+### In git worktrees
+
+Several worktrees of a project can run at once, each with its own dev servers and e2e
+runs (Herdr's layout, `~/.herdr/worktrees/<repo>/<branch>`, or any other). agent-kit owns
+each checkout's `.env`, and tools that run agents on a project use it rather than writing
+`.env` themselves. The first time a worktree runs `init.sh`, `pnpm dev` or the pre-push
+hook, `scripts/env.ts` writes its `.env` from `.env.example`: the same Postgres server as
+the main checkout, the worktree's own database (`<database>_<worktree folder>`, for
+example `kedai_stock_feat_f_012`), and free ports for `PORT` and `WEB_PORT`.
+
+```text
+node scripts/env.ts [--force] [--port <n>] [--web-port <n>] [--database <name>] [--server <postgres URL>]
+```
+
+`--force` rewrites an existing `.env` (after `.env.example` changes); the other flags
+replace the choices it would make. Database names are always lowercase letters, digits
+and underscores. SQLite and D1 keep their data inside the worktree already. A worktree's
+databases stay on the server when you remove the worktree: run
+`node apps/api/scripts/pg-db.ts --drop` in it first.
 
 The e2e tests drive a real browser. Install it once per machine:
 
@@ -269,7 +291,7 @@ project first, then update the version above.
 | --- | --- | --- | --- | --- |
 | Pick it for | A Node server you host yourself | A Node server with no database to run: one file on disk | Cloudflare Workers with Postgres | Cloudflare Workers with SQLite |
 | API | Fastify 5, Pino | same | Hono on Workers (`wrangler dev`) | same |
-| Database | Postgres (yours, from `DATABASE_URL`), Kysely, migrations on boot | SQLite through Node's built-in `node:sqlite` (no dependency), Kysely, migrations on boot. The file is `DATABASE_PATH` (`apps/api/data/<name>.sqlite`) | Postgres through Hyperdrive, same Kysely migrations, run on the first request | D1, kysely-d1, SQL migrations applied before `wrangler dev` |
+| Database | Postgres (homenix's shared server), Kysely, migrations on boot | SQLite through Node's built-in `node:sqlite` (no dependency), Kysely, migrations on boot. The file is `DATABASE_PATH` (`apps/api/data/<name>.sqlite`) | Postgres through Hyperdrive, same Kysely migrations, run on the first request | D1, kysely-d1, SQL migrations applied before `wrangler dev` |
 
 Everything else is the same in all four: the web app, `packages/contracts`, the error
 shape, `GET /healthz`, `/openapi.json` with Scalar at `/docs`, the e2e tests, the hooks and
@@ -311,8 +333,9 @@ to add a component.
 - **`init.sh` says the api didn't answer:** read `.agent/logs/dev.log`. The usual causes
   are a port already in use (change it in `.env`) or a database URL in `.env` that
   doesn't reach a running Postgres.
-- **e2e fails with `permission denied to create database`:** the role in the database
-  URL needs `CREATEDB`, since each run recreates `<database>_e2e`.
+- **dev or e2e fails with `permission denied to create database`:** the role in the
+  database URL needs `CREATEDB`: each checkout's database is created on first use, and
+  each e2e run recreates `<database>_e2e`.
 - **pnpm refuses a version as too new:** pnpm 12 won't install anything published in the
   last 24 hours. Pin the release before it in the catalog.
 - **pre-push fails with `REPLAY_STALE`:** a flow changed under a recorded agent step.
@@ -332,6 +355,7 @@ The kit itself:
 | `templates/shared/` | Files every variant gets. `_gitignore` becomes `.gitignore`, since packing drops `.gitignore` files |
 | `templates/node/base/` and `db-*/` | The Fastify api and e2e serve script, plus the files for each database (`node-postgres`, `node-sqlite`) |
 | `templates/hono-cloudflare/base/` and `db-*/` | The Hono api, plus the files for each database |
+| `templates/postgres/` | Files every Postgres variant shares (`pg-db.ts`, which creates each checkout's database) |
 | `templates/ui/base-ui/`, `templates/ui/ui-sdk/` | Each component library's `ui.json` (its packages, catalog versions and Renovate rule, merged in by the CLI), `global.css`, `components/ui` wrappers and `.agent/COMPONENTS.md` |
 | `SKILL.md` | The agent-kit skill: asks for the brief and choices, then runs the CLI |
 | `test/selftest.ts` | `pnpm test`: builds the CLI and scaffolds every variant with it |
@@ -354,8 +378,9 @@ To change the template or the CLI:
 2. If the example UI or the e2e tests changed, re-record the replay cache with
    `pnpm record-cache` (signed in with `claude`), and commit
    `templates/shared/packages/e2e/.e2e/cache`.
-3. Run `pnpm test`, or `pnpm test node-postgres` for one variant, with `DATABASE_URL`
-   set to a Postgres you run (not needed for `node-sqlite` or `hono-cloudflare:d1` alone). It builds the CLI
+3. Run `pnpm test`, or `pnpm test node-postgres` for one variant, on homenix or with
+   `DATABASE_URL` set to a Postgres you run (not needed for `node-sqlite` or
+   `hono-cloudflare:d1` alone). It builds the CLI
    (and fails if the committed `dist/` is out of date), scaffolds each variant, runs
    the hooks with Claude Code signed out, and fails on any leftover placeholder. It must
    pass before an update is merged. `KEEP=1 pnpm test` keeps the scaffolded projects so

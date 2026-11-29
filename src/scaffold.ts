@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';
 import { layers } from './checks.ts';
-import { dbEnvVar, describe, type Options } from './options.ts';
+import { describe, type Options } from './options.ts';
 import { E2E_CACHE, KIT_DIR, KIT_VERSION, run, step } from './util.ts';
 
 const SKIP = new Set(['node_modules', '.turbo', 'dist']);
@@ -93,13 +93,13 @@ function recordBrief(o: Options): void {
   );
 }
 
-/** .env from .env.example, pointed at the caller's Postgres when DATABASE_URL is set. */
+/**
+ * .env, written by the project's own scripts/env.ts. Its database is named after the
+ * project, on homenix's shared Postgres server, or the server in DATABASE_URL if set.
+ */
 function writeEnv(o: Options): void {
-  const url = process.env.DATABASE_URL;
-  const key = dbEnvVar(o);
-  let env = readFileSync(join(o.dir, '.env.example'), 'utf8');
-  if (url && key) env = env.replace(new RegExp(`^${key}=.*$`, 'm'), () => `${key}=${url}`);
-  writeFileSync(join(o.dir, '.env'), env);
+  const server = process.env.DATABASE_URL ? ['--server', process.env.DATABASE_URL] : [];
+  run(process.execPath, ['scripts/env.ts', ...server], { cwd: o.dir, stdio: ['ignore', 'ignore', 'inherit'] });
 }
 
 /** Creates the project and makes its first commit, through its own pre-commit hook. */

@@ -8,8 +8,9 @@ E2E_WEB_PORT="${1:?usage: serve.sh <web-port>}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$ROOT"
 
-# Settings from .env (copied from .env.example on scaffold), if present.
-if [[ -f .env ]]; then set -a; source .env; set +a; fi
+# This checkout's .env (scripts/env.ts writes it in a new worktree).
+node scripts/env.ts
+set -a; source .env; set +a
 # A scratch dir for this run, removed when it ends.
 STATE="$(mktemp -d)"
 # The database layer's hook exports a fresh database for this run.

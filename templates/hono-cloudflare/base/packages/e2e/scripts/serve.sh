@@ -8,17 +8,18 @@ export WRANGLER_SEND_METRICS=false
 E2E_WEB_PORT="${1:?usage: serve.sh <web-port>}"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$ROOT"
-if [[ -f .env ]]; then set -a; source .env; set +a; fi
+# This checkout's .env (scripts/env.ts writes it in a new worktree).
+node scripts/env.ts
+set -a; source .env; set +a
 
 free_port() { node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"; }
 API_PORT="$(free_port)"
 WRANGLER_ARGS=(--ip 127.0.0.1 --port "$API_PORT" --inspector-port "$(free_port)")
 STATE="$(mktemp -d)"
 
-if [[ -f apps/api/scripts/e2e-db.ts ]]; then
+if [[ -f apps/api/scripts/pg-db.ts ]]; then
   # Hyperdrive: a fresh database for this run, on the Postgres you provide.
-  CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="$(node apps/api/scripts/e2e-db.ts \
-    "${CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE:?serve.sh: set it in .env to a Postgres you provide}")"
+  CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="$(node apps/api/scripts/pg-db.ts --e2e)"
   export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
 else
   # D1: a fresh local database in a temp state dir.

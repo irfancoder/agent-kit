@@ -80,13 +80,9 @@ function validate(o: Options): Options & { ui: Ui } {
   return o as Options & { ui: Ui };
 }
 
-/**
- * The .env key that holds the URL of the Postgres the user provides (the kit never
- * starts one), or null for SQLite and D1. Wrangler names Hyperdrive's after its binding.
- */
-export function dbEnvVar(o: Options): string | null {
-  if (o.variant === 'node-postgres') return 'DATABASE_URL';
-  return o.db === 'hyperdrive' ? 'CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE' : null;
+/** Whether the project's database is Postgres (on homenix's shared server), not SQLite or D1. */
+export function usesPostgres(o: Options): boolean {
+  return o.variant === 'node-postgres' || o.db === 'hyperdrive';
 }
 
 /** "node-postgres, base-ui" or "hono-cloudflare with d1, ui-sdk" */

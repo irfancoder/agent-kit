@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "turbo run dev",
+    "dev": "node scripts/env.ts && turbo run dev",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck && tsc -p tsconfig.json",
     "lint": "oxlint",
