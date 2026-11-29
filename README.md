@@ -185,7 +185,10 @@ It writes `.env` if it's missing, installs, starts the api and the web app again
 database in `.env`, and waits until the api answers. It's safe to run again; it reuses
 whatever is already running. The commands come from `.agent/project.json`: `install`,
 `dev`, `health` (a URL that answers once the app is up) and `ready` (what it prints
-then), with `${VAR}` and `${VAR:-default}` filled in from `.env`. Then open:
+then), with `${VAR}` and `${VAR:-default}` filled in from `.env`. An optional `seed` is
+a command that fills a fresh database with demo data while the app is running, with
+`.env` loaded; init.sh doesn't run it, but homenix's `crew preview` does, once, so the
+owner's preview of the app isn't empty. Then open:
 
 - the web app: http://127.0.0.1:3000
 - the api's docs: http://127.0.0.1:3001/docs (Scalar), from `/openapi.json`

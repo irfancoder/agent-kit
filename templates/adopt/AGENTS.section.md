@@ -12,7 +12,7 @@
 | `PROGRESS.md`              | Append-only, one line per run: `date \| role \| ticket \| what changed \| what's next`                                       |
 | `STATUS`                   | One of `RUNNING`, `DONE`, `BLOCKED`. Only the Lead writes it                                                                 |
 | `SECURITY_CHECKLIST.md`    | Every PR is checked against it                                                                                               |
-| `project.json`             | How to run the app: `install`, `dev`, and `health` (a URL that answers once it's up). `init.sh` reads it                    |
+| `project.json`             | How to run the app: `install`, `dev`, and `health` (a URL that answers once it's up); optional `seed`, demo data for a fresh database. `init.sh` reads it |
 | `init.sh`                  | One idempotent command from a fresh clone or worktree: writes `.env`, installs, starts the app, waits for `health`          |
 
 Each git worktree has its own `.env`, written by `node scripts/env.ts` from `.env.example`: its own ports (every `PORT` and `<NAME>_PORT`) and its own database (every `postgres://` URL). After `.env.example` changes, run `node scripts/env.ts --force`. Don't edit `.env` by hand or copy it between checkouts.

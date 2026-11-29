@@ -57,7 +57,7 @@ API docs: http://127.0.0.1:3001/docs (Scalar) and `/openapi.json`.
 | `DESIGN.md`             | Tokens, scale, mood, the design review and the design ticket's steps. Read by the Builder and the Reviewer                                                |
 | `SECURITY_CHECKLIST.md` | Every PR is checked against it                                                                                                                             |
 | `init.sh`               | One idempotent command from a fresh clone                                                                                                                  |
-| `project.json`          | How `init.sh` runs the app: `install`, `dev`, and `health` (a URL that answers once it's up)                                                              |
+| `project.json`          | How `init.sh` runs the app: `install`, `dev`, and `health` (a URL that answers once it's up); optional `seed` fills a fresh database with demo data      |
 
 The tool that runs the agents (`crew` or `team` on homenix) brings its own commands for these files. Without one, read and edit them by hand, following the rules above.
 
