@@ -159,12 +159,25 @@ function selftestUpgrade(): void {
     '.agent/feature_list.json': `${JSON.stringify([item('F-001', true, 1), item('F-002', false, 2), item('F-003', false, 0)], null, 2)}\n`,
     '.agent/STATUS': 'RUNNING\n',
     '.agent/PROGRESS.md': '2026-01-01 | lead | start | first line | next', // no final newline, as a bad hand merge leaves it
-    '.agent/DECISIONS.md': '2026-01-01 — a decision — a reason\n',
+    '.agent/DECISIONS.md': '- 2026-01-01 — a decision — a reason\n', // bullets, as duit's are
     'scripts/check-agent-state.ts': '// an older check\n',
+    // A formatter that records the files it was given.
+    'package.json': '{ "name": "old-layout", "scripts": { "format": "node -e \\"require(\'fs\').writeFileSync(\'formatted.txt\', process.argv.slice(1).sort().join(\'\\\\n\'))\\"" } }\n',
   };
   const upgrade = () => sh('node', [join(KIT_DIR, 'dist/agent-kit.mjs'), 'upgrade', dir], dir, log);
-  if (!initRepo(dir, files, log) || !upgrade()) return fail('upgrade', log);
+  if (!initRepo(dir, files, log)) return fail('upgrade', log);
   const read = (file: string) => readFileSync(join(dir, file), 'utf8');
+  // The first run's commit fails (a hook says no); the rerun carries on without logging twice.
+  sh('git', ['config', 'core.hooksPath', join(work, 'failing-hooks')], dir, log);
+  if (upgrade()) fail('upgrade:the first run should have stopped at its failing commit');
+  sh('git', ['config', '--unset', 'core.hooksPath'], dir, log);
+  if (!upgrade()) return fail('upgrade:a rerun after a failed commit', log);
+  const count = (file: string, text: string) => read(file).split(text).length - 1;
+  if (count('.agent/DECISIONS.md', 'upgraded the agent-kit layout') !== 1 || count('.agent/PROGRESS.md', '| upgrade |') !== 1)
+    fail('upgrade:the rerun logged the upgrade twice');
+  if (!read('.agent/DECISIONS.md').trimEnd().split('\n').at(-1)!.startsWith('- ')) fail("upgrade:its decision isn't a bullet like the rest");
+  if (!['.agent/feature_list.json', 'scripts/check-agent-state.ts'].every((f) => read('formatted.txt').includes(f)))
+    fail("upgrade:the repo's format script didn't get the changed files", log);
   const list = JSON.parse(read('.agent/feature_list.json')) as Record<string, unknown>[];
   if (list.some((f) => 'passes' in f || 'attempts' in f)) fail('upgrade:passes or attempts left in feature_list.json');
   if (read('.agent/state/F-001.json') !== '{\n  "passes": true,\n  "attempts": 1\n}\n') fail('upgrade:F-001 state');
