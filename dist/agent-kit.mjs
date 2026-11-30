@@ -321,9 +321,7 @@ function append(a, path, text) {
 function filesIn(layer) {
   return readdirSync(layer, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => relative(layer, join3(entry.parentPath, entry.name)));
 }
-function projectJson(dir) {
-  const pkgPath = join3(dir, "package.json");
-  if (!existsSync2(pkgPath)) return { install: "", dev: "", health: "" };
+function packageManager(dir) {
   const [, pm, install] = [
     ["pnpm-lock.yaml", "pnpm", "pnpm install --frozen-lockfile"],
     ["yarn.lock", "yarn", "yarn install --immutable"],
@@ -331,13 +329,23 @@ function projectJson(dir) {
     ["bun.lockb", "bun", "bun install --frozen-lockfile"],
     ["package-lock.json", "npm", "npm ci"]
   ].find(([file]) => existsSync2(join3(dir, file))) ?? ["", "npm", "npm install"];
-  let scripts = {};
+  return { pm, install };
+}
+function scriptsOf(dir) {
+  const pkgPath = join3(dir, "package.json");
+  if (!existsSync2(pkgPath)) return void 0;
   try {
-    scripts = JSON.parse(readFileSync4(pkgPath, "utf8")).scripts ?? {};
+    return JSON.parse(readFileSync4(pkgPath, "utf8")).scripts ?? {};
   } catch {
-    warn("package.json isn't valid JSON; leaving the dev command to F-000");
+    return void 0;
   }
-  return { install, dev: scripts.dev ? `${pm} run dev` : "", health: "" };
+}
+function projectJson(dir) {
+  if (!existsSync2(join3(dir, "package.json"))) return { install: "", dev: "", health: "" };
+  const { pm, install } = packageManager(dir);
+  const scripts = scriptsOf(dir);
+  if (!scripts) warn("package.json isn't valid JSON; leaving the dev command to F-000");
+  return { install, dev: scripts?.dev ? `${pm} run dev` : "", health: "" };
 }
 function wireHook(a) {
   const lefthook = ["lefthook.yml", ".lefthook.yml", "lefthook.yaml", ".lefthook.yaml"].find((f) => existsSync2(join3(a.dir, f)));
@@ -478,12 +486,23 @@ function upgradeFiles(a) {
     if (agents.includes(TOOL_LINE)) write(a, "AGENTS.md", agents.replace(TOOL_LINE, `${stateNote()}${TOOL_LINE}`));
     else warn("AGENTS.md has no agent-kit section to note .agent/state/ in; add a line about it yourself");
   }
-  if (a.changed.size) {
-    append(a, ".agent/DECISIONS.md", `${today()} \u2014 upgraded the agent-kit layout (agent-kit ${KIT_VERSION}): review state in .agent/state/, the logs merge line by line \u2014 so PRs stop conflicting in feature_list.json and the logs
+  const decisions = existsSync2(join3(a.dir, ".agent/DECISIONS.md")) ? read(a, ".agent/DECISIONS.md") : "";
+  const logged = `upgraded the agent-kit layout (agent-kit ${KIT_VERSION})`;
+  if (a.changed.size && !decisions.includes(logged)) {
+    const bullet = /^- /.test(decisions.trimEnd().split("\n").at(-1) ?? "") ? "- " : "";
+    append(a, ".agent/DECISIONS.md", `${bullet}${today()} \u2014 ${logged}: review state in .agent/state/, the logs merge line by line \u2014 so PRs stop conflicting in feature_list.json and the logs
 `);
     append(a, ".agent/PROGRESS.md", `${today()} | lead | upgrade | upgraded the agent-kit layout via agent-kit ${KIT_VERSION} | carry on
 `);
   }
+  formatChanged(a);
+}
+function formatChanged(a) {
+  const files = [...a.changed].filter((p) => existsSync2(join3(a.dir, p)));
+  if (!files.length || !scriptsOf(a.dir)?.format) return;
+  const { pm } = packageManager(a.dir);
+  if (output(pm, ["run", "format", ...pm === "npm" ? ["--"] : [], ...files], a.dir) === null)
+    warn(`${pm} run format didn't succeed (is the repo installed?); format the changed files before committing`);
 }
 function prBody(a, added) {
   const list = (items) => items.map((i) => `- ${i}`).join("\n");

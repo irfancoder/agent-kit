@@ -103,9 +103,8 @@ function filesIn(layer: string): string[] {
 }
 
 /** install and dev, from the lockfile and package.json. health is left to F-000. */
-function projectJson(dir: string): { install: string; dev: string; health: string } {
-  const pkgPath = join(dir, 'package.json');
-  if (!existsSync(pkgPath)) return { install: '', dev: '', health: '' };
+/** The package manager the lockfile says the repo uses, and its install command. */
+function packageManager(dir: string): { pm: string; install: string } {
   const [, pm, install] = [
     ['pnpm-lock.yaml', 'pnpm', 'pnpm install --frozen-lockfile'],
     ['yarn.lock', 'yarn', 'yarn install --immutable'],
@@ -113,13 +112,27 @@ function projectJson(dir: string): { install: string; dev: string; health: strin
     ['bun.lockb', 'bun', 'bun install --frozen-lockfile'],
     ['package-lock.json', 'npm', 'npm ci'],
   ].find(([file]) => existsSync(join(dir, file!))) ?? ['', 'npm', 'npm install'];
-  let scripts: Record<string, string> = {};
+  return { pm: pm!, install: install! };
+}
+
+/** package.json's scripts, or none if there's no package.json or it isn't valid JSON. */
+function scriptsOf(dir: string): Record<string, string> | undefined {
+  const pkgPath = join(dir, 'package.json');
+  if (!existsSync(pkgPath)) return undefined;
   try {
-    scripts = JSON.parse(readFileSync(pkgPath, 'utf8')).scripts ?? {};
+    return JSON.parse(readFileSync(pkgPath, 'utf8')).scripts ?? {};
   } catch {
-    warn("package.json isn't valid JSON; leaving the dev command to F-000");
+    return undefined;
   }
-  return { install: install!, dev: scripts.dev ? `${pm} run dev` : '', health: '' };
+}
+
+/** install and dev, from the lockfile and package.json. health is left to F-000. */
+function projectJson(dir: string): { install: string; dev: string; health: string } {
+  if (!existsSync(join(dir, 'package.json'))) return { install: '', dev: '', health: '' };
+  const { pm, install } = packageManager(dir);
+  const scripts = scriptsOf(dir);
+  if (!scripts) warn("package.json isn't valid JSON; leaving the dev command to F-000");
+  return { install, dev: scripts?.dev ? `${pm} run dev` : '', health: '' };
 }
 
 /**
@@ -259,10 +272,28 @@ function upgradeFiles(a: Adoption): void {
     else warn("AGENTS.md has no agent-kit section to note .agent/state/ in; add a line about it yourself");
   }
 
-  if (a.changed.size) {
-    append(a, '.agent/DECISIONS.md', `${today()} — upgraded the agent-kit layout (agent-kit ${KIT_VERSION}): review state in .agent/state/, the logs merge line by line — so PRs stop conflicting in feature_list.json and the logs\n`);
+  // Once per version, so a rerun (after a failed commit) doesn't log it again. In the
+  // file's own style: a project whose decisions are "- " bullets gets one too.
+  const decisions = existsSync(join(a.dir, '.agent/DECISIONS.md')) ? read(a, '.agent/DECISIONS.md') : '';
+  const logged = `upgraded the agent-kit layout (agent-kit ${KIT_VERSION})`;
+  if (a.changed.size && !decisions.includes(logged)) {
+    const bullet = /^- /.test(decisions.trimEnd().split('\n').at(-1) ?? '') ? '- ' : '';
+    append(a, '.agent/DECISIONS.md', `${bullet}${today()} — ${logged}: review state in .agent/state/, the logs merge line by line — so PRs stop conflicting in feature_list.json and the logs\n`);
     append(a, '.agent/PROGRESS.md', `${today()} | lead | upgrade | upgraded the agent-kit layout via agent-kit ${KIT_VERSION} | carry on\n`);
   }
+  formatChanged(a);
+}
+
+/**
+ * The repo's own formatter (package.json's format script) on the files this run wrote,
+ * so the pre-commit check passes, and a rerun leaves what's already committed alone.
+ */
+function formatChanged(a: Adoption): void {
+  const files = [...a.changed].filter((p) => existsSync(join(a.dir, p)));
+  if (!files.length || !scriptsOf(a.dir)?.format) return;
+  const { pm } = packageManager(a.dir);
+  if (output(pm, ['run', 'format', ...(pm === 'npm' ? ['--'] : []), ...files], a.dir) === null)
+    warn(`${pm} run format didn't succeed (is the repo installed?); format the changed files before committing`);
 }
 
 /** A run of adopt or upgrade: its branch, how it describes itself, and its work. */
