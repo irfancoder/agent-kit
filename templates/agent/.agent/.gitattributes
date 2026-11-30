@@ -1,0 +1,5 @@
+# The append-only logs: every PR adds lines at the end, so two PRs open at once
+# always meet there. union keeps both sides' lines on a merge or rebase instead of
+# stopping on a conflict. (GitHub's own merge ignores it; a local rebase resolves it.)
+PROGRESS.md merge=union
+DECISIONS.md merge=union

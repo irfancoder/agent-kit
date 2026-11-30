@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "feature_list.schema.json",
   "title": "Feature list",
-  "description": "Created by the Planner. Only the Reviewer flips passes. Items are never deleted or reworded.",
+  "description": "Created by the Planner. Items are never deleted or reworded. Each feature's review state (passes, attempts) is in .agent/state/<id>.json, which only the Reviewer writes.",
   "type": "array",
   "items": {
     "type": "object",
@@ -12,8 +12,6 @@
       "category",
       "description",
       "steps",
-      "passes",
-      "attempts",
       "depends_on",
       "parallel_ok",
       "priority",
@@ -36,12 +34,6 @@
         "items": { "type": "string", "minLength": 1 },
         "minItems": 1,
         "description": "User-level test steps. Each feature gets an e2e test."
-      },
-      "passes": { "type": "boolean", "description": "Always false at creation" },
-      "attempts": {
-        "type": "integer",
-        "minimum": 0,
-        "description": "Failed review count, starts at 0"
       },
       "depends_on": {
         "type": "array",

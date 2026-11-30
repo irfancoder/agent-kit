@@ -273,15 +273,35 @@ It commits on the branch agent-kit/adopt, never on the default branch.
 
 [dir] defaults to the current folder. Run it again to pick up where it stopped. The last
 lines printed are PROJECT_DIR= and PROJECT_PR=.`;
-var BRANCH = "agent-kit/adopt";
+var UPGRADE_USAGE = `agent-kit upgrade [dir] [options]
+
+Brings a project that an older agent-kit scaffolded or adopted up to this version's
+.agent/ layout. It replaces agent-kit's own files (scripts/check-agent-state.ts,
+.agent/feature_list.schema.json, .agent/.gitattributes) and moves each feature's review
+state (passes, attempts) out of feature_list.json into .agent/state/<id>.json. It commits
+on the branch agent-kit/upgrade, never on the default branch.
+
+  --pr                     Push the branch and open a pull request (needs gh)
+  -h, --help               Show this
+
+[dir] defaults to the current folder. Run it again to pick up where it stopped. The last
+lines printed are PROJECT_DIR= and PROJECT_PR=.`;
 var CHECK = "node scripts/check-agent-state.ts";
 var HAS_CHECK = /check-agent-state|check:agent/;
 var MARKER = "<!-- agent-kit:begin";
 var SCAFFOLDED = "Scaffolded by agent-kit";
 var AGENT_LAYER = join3(KIT_DIR, "templates/agent");
 var ADOPT_LAYER = join3(KIT_DIR, "templates/adopt");
+var KIT_OWNED = ["scripts/check-agent-state.ts", ".agent/feature_list.schema.json", ".agent/.gitattributes"];
+var TOOL_LINE = "The tool that runs the agents";
+var stateNote = () => /^Each feature's review state.*\n\n/m.exec(readFileSync4(join3(ADOPT_LAYER, "AGENTS.section.md"), "utf8"))[0];
 var git = (dir, ...args) => output("git", ["-C", dir, ...args]);
 var read = (a, path) => readFileSync4(join3(a.dir, path), "utf8");
+function write(a, path, text) {
+  mkdirSync(dirname2(join3(a.dir, path)), { recursive: true });
+  writeFileSync(join3(a.dir, path), text);
+  a.changed.add(path);
+}
 function add(a, path, content) {
   const target = join3(a.dir, path);
   if (existsSync2(target)) return false;
@@ -366,8 +386,6 @@ function f000(todo) {
       "AGENTS.md describes this repo's layout, commands and conventions, and SECURITY_CHECKLIST.md fits its stack",
       "Every check the repo has (format, lint, types, tests) runs in its git hooks, so a passing hook means a mergeable change"
     ],
-    passes: false,
-    attempts: 0,
     depends_on: [],
     parallel_ok: false,
     priority: 1,
@@ -433,6 +451,40 @@ ${section}`);
     );
   }
 }
+function upgradeFiles(a) {
+  for (const path of KIT_OWNED) {
+    const from = readFileSync4(join3(AGENT_LAYER, path), "utf8");
+    if (!existsSync2(join3(a.dir, path)) || read(a, path) !== from) write(a, path, from);
+  }
+  const list = JSON.parse(read(a, ".agent/feature_list.json"));
+  let moved = false;
+  for (const item of list) {
+    if (!("passes" in item || "attempts" in item)) continue;
+    const { passes = false, attempts = 0 } = item;
+    delete item.passes;
+    delete item.attempts;
+    moved = true;
+    if (passes || attempts) write(a, `.agent/state/${item.id}.json`, `${JSON.stringify({ passes, attempts }, null, 2)}
+`);
+  }
+  if (moved) write(a, ".agent/feature_list.json", `${JSON.stringify(list, null, 2)}
+`);
+  for (const log of [".agent/PROGRESS.md", ".agent/DECISIONS.md"]) {
+    const text = existsSync2(join3(a.dir, log)) ? read(a, log) : "";
+    if (text && !text.endsWith("\n")) append(a, log, "");
+  }
+  const agents = existsSync2(join3(a.dir, "AGENTS.md")) ? read(a, "AGENTS.md") : "";
+  if (agents && !agents.includes("state/<id>.json")) {
+    if (agents.includes(TOOL_LINE)) write(a, "AGENTS.md", agents.replace(TOOL_LINE, `${stateNote()}${TOOL_LINE}`));
+    else warn("AGENTS.md has no agent-kit section to note .agent/state/ in; add a line about it yourself");
+  }
+  if (a.changed.size) {
+    append(a, ".agent/DECISIONS.md", `${today()} \u2014 upgraded the agent-kit layout (agent-kit ${KIT_VERSION}): review state in .agent/state/, the logs merge line by line \u2014 so PRs stop conflicting in feature_list.json and the logs
+`);
+    append(a, ".agent/PROGRESS.md", `${today()} | lead | upgrade | upgraded the agent-kit layout via agent-kit ${KIT_VERSION} | carry on
+`);
+  }
+}
 function prBody(a, added) {
   const list = (items) => items.map((i) => `- ${i}`).join("\n");
   return `Brings this repo into the agent-kit layout, so an agent team (crew) can work on it. Nothing that was here is overwritten.
@@ -449,28 +501,65 @@ Once this is merged: \`crew start\` (crew asks for its token the first time), an
 
 Made by agent-kit ${KIT_VERSION} (\`agent-kit adopt\`).`;
 }
-function openPr(a, base, added) {
+function upgradeBody(a, added) {
+  return `Brings this project up to agent-kit ${KIT_VERSION}'s \`.agent/\` layout, so pull requests stop conflicting in the shared agent files.
+
+- Each feature's review state (\`passes\`, \`attempts\`) moves out of \`feature_list.json\` into \`.agent/state/<id>.json\`, which only the Reviewer writes. A feature with no file hasn't passed and has no attempts.
+- \`.agent/.gitattributes\` merges \`PROGRESS.md\` and \`DECISIONS.md\` line by line (\`merge=union\`), so two PRs that both append never conflict there on a local rebase.
+- agent-kit's own files (\`scripts/check-agent-state.ts\`, \`.agent/feature_list.schema.json\`) are this version's.
+
+## Changed
+${added.map((p) => `- \`${p}\``).join("\n")}
+
+Merge it before the crew's next start: crew reads review state from \`.agent/state/\`.
+
+Made by agent-kit ${KIT_VERSION} (\`agent-kit upgrade\`).`;
+}
+var ADOPT = {
+  name: "adopt",
+  usage: USAGE2,
+  branch: "agent-kit/adopt",
+  options: { title: { type: "string" }, "brief-file": { type: "string" } },
+  doing: (dir) => `Adopting ${dir} into the agent-kit layout`,
+  subject: "chore: adopt the agent-kit layout",
+  nothing: "the agent-kit layout is already here",
+  next: "crew start",
+  body: prBody,
+  work: addFiles
+};
+var UPGRADE = {
+  name: "upgrade",
+  usage: UPGRADE_USAGE,
+  branch: "agent-kit/upgrade",
+  options: {},
+  doing: (dir) => `Upgrading ${dir} to agent-kit ${KIT_VERSION}'s layout`,
+  subject: "chore: upgrade the agent-kit layout",
+  nothing: `already at agent-kit ${KIT_VERSION}'s layout`,
+  next: "crew start or resume",
+  body: upgradeBody,
+  work: upgradeFiles,
+  refuse: (dir) => existsSync2(join3(dir, ".agent/feature_list.json")) ? void 0 : `${dir} isn't in the agent-kit layout yet; run agent-kit adopt`
+};
+function openPr(job, a, base, added) {
   output("gh", ["auth", "status"]) ?? fail("gh isn't installed or signed in (gh auth login)");
   const slug = output("gh", ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], a.dir) ?? fail(`${a.dir} has no GitHub repo for gh`);
-  step(`Pushing ${BRANCH} and opening its pull request on ${slug}`);
-  run("git", ["push", "-u", "origin", BRANCH], { cwd: a.dir });
+  step(`Pushing ${job.branch} and opening its pull request on ${slug}`);
+  run("git", ["push", "-u", "origin", job.branch], { cwd: a.dir });
   ensureLabels(slug);
-  const open = output("gh", ["pr", "view", BRANCH, "--repo", slug, "--json", "url,state", "-q", 'select(.state == "OPEN") | .url']);
+  const open = output("gh", ["pr", "view", job.branch, "--repo", slug, "--json", "url,state", "-q", 'select(.state == "OPEN") | .url']);
   if (open) return open;
-  return output("gh", ["pr", "create", "--repo", slug, "--base", base, "--head", BRANCH, "--title", "chore: adopt the agent-kit layout", "--body", prBody(a, added)]) ?? fail(`${BRANCH} was pushed, but its pull request wasn't opened`);
+  return output("gh", ["pr", "create", "--repo", slug, "--base", base, "--head", job.branch, "--title", job.subject, "--body", job.body(a, added)]) ?? fail(`${job.branch} was pushed, but its pull request wasn't opened`);
 }
-async function adopt(argv) {
-  const { values, positionals } = parseArgs2({
+var adopt = (argv) => onBranch(ADOPT, argv);
+var upgrade = (argv) => onBranch(UPGRADE, argv);
+async function onBranch(job, argv) {
+  const { values: parsed, positionals } = parseArgs2({
     args: argv,
     allowPositionals: true,
-    options: {
-      title: { type: "string" },
-      "brief-file": { type: "string" },
-      pr: { type: "boolean", default: false },
-      help: { type: "boolean", short: "h", default: false }
-    }
+    options: { ...job.options, pr: { type: "boolean", default: false }, help: { type: "boolean", short: "h", default: false } }
   });
-  if (values.help) return void console.log(USAGE2);
+  const values = parsed;
+  if (values.help) return void console.log(job.usage);
   if (positionals.length > 1) fail("only one [dir] is allowed");
   const given = resolve2(positionals[0] ?? ".");
   if (!existsSync2(given)) fail(`${given} doesn't exist`);
@@ -479,31 +568,34 @@ async function adopt(argv) {
   if (realpathSync(top) !== dir) fail(`${dir} isn't the top of its git repo (that's ${top})`);
   git(dir, "rev-parse", "--verify", "-q", "HEAD") ?? fail(`${dir} has no commits yet`);
   const current = git(dir, "branch", "--show-current");
-  if (git(dir, "status", "--porcelain") && current !== BRANCH) fail(`${dir} has uncommitted changes; commit or stash them first`);
+  if (git(dir, "status", "--porcelain") && current !== job.branch) fail(`${dir} has uncommitted changes; commit or stash them first`);
   checkNode();
+  const refused = job.refuse?.(dir);
+  if (refused) fail(refused);
   const title = values.title ?? titleFromName(basename2(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));
   if (title.includes("\n")) fail("--title can't contain newlines");
   const base = git(dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")?.replace(/^origin\//, "");
-  if (current !== BRANCH) {
-    if (base && current !== base) warn(`${dir} is on ${current || "a detached HEAD"}, not ${base}; ${BRANCH} starts from here`);
-    run("git", ["switch", "-q", ...git(dir, "rev-parse", "--verify", "-q", `refs/heads/${BRANCH}`) ? [] : ["-c"], BRANCH], { cwd: dir });
+  if (current !== job.branch) {
+    if (base && current !== base) warn(`${dir} is on ${current || "a detached HEAD"}, not ${base}; ${job.branch} starts from here`);
+    run("git", ["switch", "-q", ...git(dir, "rev-parse", "--verify", "-q", `refs/heads/${job.branch}`) ? [] : ["-c"], job.branch], { cwd: dir });
   }
-  const a = { dir, title, brief: values["brief-file"] ? readBrief(values["brief-file"]) : void 0, changed: /* @__PURE__ */ new Set(), todo: [] };
-  step(`Adopting ${dir} into the agent-kit layout, on ${BRANCH}`);
-  addFiles(a);
+  const briefPath = values["brief-file"];
+  const a = { dir, title, brief: briefPath ? readBrief(briefPath) : void 0, changed: /* @__PURE__ */ new Set(), todo: [] };
+  step(`${job.doing(dir)}, on ${job.branch}`);
+  job.work(a);
   if (git(dir, "status", "--porcelain")) {
     run("git", ["add", "-A"], { cwd: dir });
     const staged = git(dir, "diff", "--cached", "--name-only")?.split("\n").filter(Boolean) ?? [];
-    run("git", ["commit", "-q", "-m", `chore: adopt the agent-kit layout (agent-kit ${KIT_VERSION})`], { cwd: dir });
+    run("git", ["commit", "-q", "-m", `${job.subject} (agent-kit ${KIT_VERSION})`], { cwd: dir });
     for (const path of staged) console.log(`  + ${path}`);
-  } else console.log("  nothing to add: the agent-kit layout is already here");
+  } else console.log(`  nothing to change: ${job.nothing}`);
   const added = base && git(dir, "diff", "--name-only", `origin/${base}...HEAD`)?.split("\n").filter(Boolean) || [...a.changed];
-  const pr = values.pr ? openPr(a, base ?? "main", added) : "";
+  const pr = values.pr ? openPr(job, a, base ?? "main", added) : "";
   console.log(`
-Done: ${dir}, on ${BRANCH}`);
+Done: ${dir}, on ${job.branch}`);
   if (a.todo.length) console.log(`Left for the team, as F-000:
 ${a.todo.map((t) => `  - ${t}`).join("\n")}`);
-  console.log(pr ? `Next: review and merge ${pr}, then crew start.` : `Next: review ${BRANCH}, merge it, then crew start.`);
+  console.log(pr ? `Next: review and merge ${pr}, then ${job.next}.` : `Next: review ${job.branch}, merge it, then ${job.next}.`);
   console.log(`
 PROJECT_DIR=${dir}
 PROJECT_PR=${pr}`);
@@ -604,6 +696,7 @@ function scaffold(o) {
 async function main() {
   const argv = process.argv.slice(2);
   if (argv[0] === "adopt") return adopt(argv.slice(1));
+  if (argv[0] === "upgrade") return upgrade(argv.slice(1));
   const o = await getOptions(argv);
   if (!o) return;
   step("Checking the machine");
