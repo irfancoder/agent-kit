@@ -1,4 +1,4 @@
-import { adopt } from './adopt.ts';
+import { adopt, upgrade } from './adopt.ts';
 import { checkMachine } from './checks.ts';
 import { publish } from './github.ts';
 import { getOptions } from './options.ts';
@@ -8,6 +8,7 @@ import { KitError, step } from './util.ts';
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   if (argv[0] === 'adopt') return adopt(argv.slice(1));
+  if (argv[0] === 'upgrade') return upgrade(argv.slice(1));
   const o = await getOptions(argv);
   if (!o) return;
 

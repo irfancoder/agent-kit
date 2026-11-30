@@ -5,7 +5,7 @@
 //   pnpm test                          all variants
 //   pnpm test node-postgres            one variant[:db][+ui]: hono-cloudflare:d1 picks a
 //                                      database, node-postgres+ui-sdk a component library
-//   pnpm test adopt                    only agent-kit adopt, on a made-up existing repo
+//   pnpm test adopt                    only agent-kit adopt and upgrade, on made-up repos
 //   KEEP=1 pnpm test                   keep the projects to look at
 //
 // Needs the e2e browser (pnpm --dir <project>/packages/e2e exec playwright install
@@ -144,6 +144,68 @@ function selftestAdoptScaffolded(): void {
   if (existsSync(join(dir, '.agent/project.json'))) fail("adopt-scaffolded:project.json added for an init.sh that doesn't read it");
 }
 
+/**
+ * agent-kit upgrade on a project from before .agent/state/: review state moves out of the
+ * list, the check passes, a rerun changes nothing, and two PRs' log lines merge cleanly.
+ */
+function selftestUpgrade(): void {
+  const dir = join(work, 'old-layout');
+  const log = join(work, 'upgrade.log');
+  const item = (id: string, passes: boolean, attempts: number) =>
+    ({ id, category: 'core', description: `Feature ${id}`, steps: ['It works'], passes, attempts, depends_on: [], parallel_ok: true, priority: 1, kind: 'feature' });
+  const agents = readFileSync(join(KIT_DIR, 'templates/adopt/AGENTS.section.md'), 'utf8').replace(/^Each feature's review state.*\n\n/m, '');
+  const files: Record<string, string> = {
+    'AGENTS.md': `# Old Layout\n\n${agents}`,
+    '.agent/feature_list.json': `${JSON.stringify([item('F-001', true, 1), item('F-002', false, 2), item('F-003', false, 0)], null, 2)}\n`,
+    '.agent/STATUS': 'RUNNING\n',
+    '.agent/PROGRESS.md': '2026-01-01 | lead | start | first line | next', // no final newline, as a bad hand merge leaves it
+    '.agent/DECISIONS.md': '2026-01-01 — a decision — a reason\n',
+    'scripts/check-agent-state.ts': '// an older check\n',
+  };
+  const upgrade = () => sh('node', [join(KIT_DIR, 'dist/agent-kit.mjs'), 'upgrade', dir], dir, log);
+  if (!initRepo(dir, files, log) || !upgrade()) return fail('upgrade', log);
+  const read = (file: string) => readFileSync(join(dir, file), 'utf8');
+  const list = JSON.parse(read('.agent/feature_list.json')) as Record<string, unknown>[];
+  if (list.some((f) => 'passes' in f || 'attempts' in f)) fail('upgrade:passes or attempts left in feature_list.json');
+  if (read('.agent/state/F-001.json') !== '{\n  "passes": true,\n  "attempts": 1\n}\n') fail('upgrade:F-001 state');
+  if (!existsSync(join(dir, '.agent/state/F-002.json'))) fail('upgrade:no state for F-002 (2 attempts)');
+  if (existsSync(join(dir, '.agent/state/F-003.json'))) fail('upgrade:a state file for F-003, which has neither');
+  if (!read('.agent/PROGRESS.md').endsWith('\n')) fail("upgrade:PROGRESS.md still doesn't end with a newline");
+  if (!read('AGENTS.md').includes('state/<id>.json')) fail("upgrade:AGENTS.md doesn't mention .agent/state/");
+  if (!sh('node', ['scripts/check-agent-state.ts'], dir, log)) fail('upgrade:.agent/ check after the upgrade', log);
+  const head = () => output('git', ['-C', dir, 'rev-parse', 'HEAD']);
+  const before = head();
+  if (!upgrade() || head() !== before) fail('upgrade:a second run changed the repo', log);
+
+  // The check refuses what the new layout doesn't allow.
+  const refuses = (file: string, text: string, what: string) => {
+    const old = existsSync(join(dir, file)) ? read(file) : undefined;
+    writeFileSync(join(dir, file), text);
+    if (sh('node', ['scripts/check-agent-state.ts'], dir, log)) fail(`upgrade:the check let through ${what}`);
+    if (old === undefined) rmSync(join(dir, file));
+    else writeFileSync(join(dir, file), old);
+  };
+  refuses('.agent/state/F-009.json', '{ "passes": true, "attempts": 0 }\n', 'state for an unknown feature');
+  refuses('.agent/state/F-003.json', '{ "passes": "yes", "attempts": 0 }\n', 'a state file with a bad passes');
+  refuses('.agent/DECISIONS.md', '2026-01-01 — no newline', 'a log without a final newline');
+  refuses('.agent/feature_list.json', `${JSON.stringify([item('F-001', true, 0)], null, 2)}\n`, 'passes back in the list');
+
+  // Two branches append to both logs; a rebase keeps both sides' lines, no conflict.
+  const git = (...args: string[]) => sh('git', args, dir, log);
+  const appendLine = (file: string, line: string) => writeFileSync(join(dir, file), `${read(file)}${line}\n`);
+  git('switch', '-q', '-c', 'feat/a');
+  appendLine('.agent/PROGRESS.md', 'a | builder | F-002 | from a | next');
+  appendLine('.agent/DECISIONS.md', 'a — from a — reason');
+  git('commit', '-qam', 'a');
+  git('switch', '-q', '-c', 'feat/b', 'agent-kit/upgrade');
+  appendLine('.agent/PROGRESS.md', 'b | builder | F-003 | from b | next');
+  appendLine('.agent/DECISIONS.md', 'b — from b — reason');
+  git('commit', '-qam', 'b');
+  if (!git('rebase', '-q', 'feat/a')) return fail('upgrade:a rebase stopped on the logs (merge=union)', log);
+  for (const file of ['.agent/PROGRESS.md', '.agent/DECISIONS.md'])
+    if (!['from a', 'from b'].every((t) => read(file).includes(t))) fail(`upgrade:the rebase lost a line in ${file}`);
+}
+
 try {
   console.log('==> Building the CLI');
   const buildLog = join(work, 'build.log');
@@ -159,6 +221,8 @@ try {
       selftestAdopt();
       console.log('==> adopt: a project an older agent-kit scaffolded');
       selftestAdoptScaffolded();
+      console.log('==> upgrade: a project from before .agent/state/');
+      selftestUpgrade();
       continue;
     }
     // variant[:db][+ui]; no +ui tests the CLI's default library.

@@ -23,7 +23,20 @@ It commits on the branch agent-kit/adopt, never on the default branch.
 [dir] defaults to the current folder. Run it again to pick up where it stopped. The last
 lines printed are PROJECT_DIR= and PROJECT_PR=.`;
 
-const BRANCH = 'agent-kit/adopt';
+const UPGRADE_USAGE = `agent-kit upgrade [dir] [options]
+
+Brings a project that an older agent-kit scaffolded or adopted up to this version's
+.agent/ layout. It replaces agent-kit's own files (scripts/check-agent-state.ts,
+.agent/feature_list.schema.json, .agent/.gitattributes) and moves each feature's review
+state (passes, attempts) out of feature_list.json into .agent/state/<id>.json. It commits
+on the branch agent-kit/upgrade, never on the default branch.
+
+  --pr                     Push the branch and open a pull request (needs gh)
+  -h, --help               Show this
+
+[dir] defaults to the current folder. Run it again to pick up where it stopped. The last
+lines printed are PROJECT_DIR= and PROJECT_PR=.`;
+
 const CHECK = 'node scripts/check-agent-state.ts';
 /** The .agent/ check, as adopt adds it or as a scaffolded project runs it (pnpm check:agent). */
 const HAS_CHECK = /check-agent-state|check:agent/;
@@ -34,6 +47,13 @@ const SCAFFOLDED = 'Scaffolded by agent-kit';
 const AGENT_LAYER = join(KIT_DIR, 'templates/agent');
 /** templates/adopt: stack-free versions of templates/shared files that are tied to the stack. */
 const ADOPT_LAYER = join(KIT_DIR, 'templates/adopt');
+
+/** agent-kit's own files in a project: an upgrade replaces them with this version's. */
+const KIT_OWNED = ['scripts/check-agent-state.ts', '.agent/feature_list.schema.json', '.agent/.gitattributes'];
+/** The line in AGENTS.md (both templates) that the state paragraph goes before. */
+const TOOL_LINE = 'The tool that runs the agents';
+/** The paragraph about .agent/state/, as the adopt template has it. */
+const stateNote = (): string => /^Each feature's review state.*\n\n/m.exec(readFileSync(join(ADOPT_LAYER, 'AGENTS.section.md'), 'utf8'))![0];
 
 interface Adoption {
   dir: string;
@@ -47,6 +67,13 @@ interface Adoption {
 
 const git = (dir: string, ...args: string[]) => output('git', ['-C', dir, ...args]);
 const read = (a: Adoption, path: string) => readFileSync(join(a.dir, path), 'utf8');
+
+/** Writes a file, its folder too, and records it for the commit. */
+function write(a: Adoption, path: string, text: string): void {
+  mkdirSync(dirname(join(a.dir, path)), { recursive: true });
+  writeFileSync(join(a.dir, path), text);
+  a.changed.add(path);
+}
 
 /** Writes a file that isn't there yet (from text, or by copying a template). Returns whether it did. */
 function add(a: Adoption, path: string, content: string | { from: string }): boolean {
@@ -143,8 +170,6 @@ function f000(todo: string[]): object {
       "AGENTS.md describes this repo's layout, commands and conventions, and SECURITY_CHECKLIST.md fits its stack",
       'Every check the repo has (format, lint, types, tests) runs in its git hooks, so a passing hook means a mergeable change',
     ],
-    passes: false,
-    attempts: 0,
     depends_on: [],
     parallel_ok: false,
     priority: 1,
@@ -202,6 +227,65 @@ function addFiles(a: Adoption): void {
   }
 }
 
+/** The upgrade: agent-kit's own files at this version, and review state out of the shared list. */
+function upgradeFiles(a: Adoption): void {
+  for (const path of KIT_OWNED) {
+    const from = readFileSync(join(AGENT_LAYER, path), 'utf8');
+    if (!existsSync(join(a.dir, path)) || read(a, path) !== from) write(a, path, from);
+  }
+
+  // A shared list that every review edited made every open PR conflict; one file per feature can't.
+  const list = JSON.parse(read(a, '.agent/feature_list.json')) as Record<string, unknown>[];
+  let moved = false;
+  for (const item of list) {
+    if (!('passes' in item || 'attempts' in item)) continue;
+    const { passes = false, attempts = 0 } = item;
+    delete item.passes;
+    delete item.attempts;
+    moved = true;
+    if (passes || attempts) write(a, `.agent/state/${item.id}.json`, `${JSON.stringify({ passes, attempts }, null, 2)}\n`);
+  }
+  if (moved) write(a, '.agent/feature_list.json', `${JSON.stringify(list, null, 2)}\n`);
+
+  // A union merge needs every line to end, the last one included (append adds the missing newline).
+  for (const log of ['.agent/PROGRESS.md', '.agent/DECISIONS.md']) {
+    const text = existsSync(join(a.dir, log)) ? read(a, log) : '';
+    if (text && !text.endsWith('\n')) append(a, log, '');
+  }
+
+  const agents = existsSync(join(a.dir, 'AGENTS.md')) ? read(a, 'AGENTS.md') : '';
+  if (agents && !agents.includes('state/<id>.json')) {
+    if (agents.includes(TOOL_LINE)) write(a, 'AGENTS.md', agents.replace(TOOL_LINE, `${stateNote()}${TOOL_LINE}`));
+    else warn("AGENTS.md has no agent-kit section to note .agent/state/ in; add a line about it yourself");
+  }
+
+  if (a.changed.size) {
+    append(a, '.agent/DECISIONS.md', `${today()} — upgraded the agent-kit layout (agent-kit ${KIT_VERSION}): review state in .agent/state/, the logs merge line by line — so PRs stop conflicting in feature_list.json and the logs\n`);
+    append(a, '.agent/PROGRESS.md', `${today()} | lead | upgrade | upgraded the agent-kit layout via agent-kit ${KIT_VERSION} | carry on\n`);
+  }
+}
+
+/** A run of adopt or upgrade: its branch, how it describes itself, and its work. */
+interface Job {
+  name: 'adopt' | 'upgrade';
+  usage: string;
+  branch: string;
+  /** Options beyond --pr and --help. */
+  options: Record<string, { type: 'string' }>;
+  /** "Adopting X into the agent-kit layout" */
+  doing: (dir: string) => string;
+  /** The commit subject and the PR's title. */
+  subject: string;
+  /** What it says when there's nothing to change. */
+  nothing: string;
+  /** The command to run once its PR is merged. */
+  next: string;
+  body: (a: Adoption, added: string[]) => string;
+  work: (a: Adoption) => void;
+  /** Checked before it starts: why it can't run on this repo, if it can't. */
+  refuse?: (dir: string) => string | undefined;
+}
+
 function prBody(a: Adoption, added: string[]): string {
   const list = (items: string[]) => items.map((i) => `- ${i}`).join('\n');
   return `Brings this repo into the agent-kit layout, so an agent team (crew) can work on it. Nothing that was here is overwritten.
@@ -219,33 +303,76 @@ Once this is merged: \`crew start\` (crew asks for its token the first time), an
 Made by agent-kit ${KIT_VERSION} (\`agent-kit adopt\`).`;
 }
 
+function upgradeBody(a: Adoption, added: string[]): string {
+  return `Brings this project up to agent-kit ${KIT_VERSION}'s \`.agent/\` layout, so pull requests stop conflicting in the shared agent files.
+
+- Each feature's review state (\`passes\`, \`attempts\`) moves out of \`feature_list.json\` into \`.agent/state/<id>.json\`, which only the Reviewer writes. A feature with no file hasn't passed and has no attempts.
+- \`.agent/.gitattributes\` merges \`PROGRESS.md\` and \`DECISIONS.md\` line by line (\`merge=union\`), so two PRs that both append never conflict there on a local rebase.
+- agent-kit's own files (\`scripts/check-agent-state.ts\`, \`.agent/feature_list.schema.json\`) are this version's.
+
+## Changed
+${added.map((p) => `- \`${p}\``).join('\n')}
+
+Merge it before the crew's next start: crew reads review state from \`.agent/state/\`.
+
+Made by agent-kit ${KIT_VERSION} (\`agent-kit upgrade\`).`;
+}
+
+const ADOPT: Job = {
+  name: 'adopt',
+  usage: USAGE,
+  branch: 'agent-kit/adopt',
+  options: { title: { type: 'string' }, 'brief-file': { type: 'string' } },
+  doing: (dir) => `Adopting ${dir} into the agent-kit layout`,
+  subject: 'chore: adopt the agent-kit layout',
+  nothing: 'the agent-kit layout is already here',
+  next: 'crew start',
+  body: prBody,
+  work: addFiles,
+};
+
+const UPGRADE: Job = {
+  name: 'upgrade',
+  usage: UPGRADE_USAGE,
+  branch: 'agent-kit/upgrade',
+  options: {},
+  doing: (dir) => `Upgrading ${dir} to agent-kit ${KIT_VERSION}'s layout`,
+  subject: 'chore: upgrade the agent-kit layout',
+  nothing: `already at agent-kit ${KIT_VERSION}'s layout`,
+  next: 'crew start or resume',
+  body: upgradeBody,
+  work: upgradeFiles,
+  refuse: (dir) => (existsSync(join(dir, '.agent/feature_list.json')) ? undefined : `${dir} isn't in the agent-kit layout yet; run agent-kit adopt`),
+};
+
 /** Pushes the branch and opens its PR, or finds the one already open. */
-function openPr(a: Adoption, base: string, added: string[]): string {
+function openPr(job: Job, a: Adoption, base: string, added: string[]): string {
   output('gh', ['auth', 'status']) ?? fail("gh isn't installed or signed in (gh auth login)");
   const slug = output('gh', ['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], a.dir) ?? fail(`${a.dir} has no GitHub repo for gh`);
-  step(`Pushing ${BRANCH} and opening its pull request on ${slug}`);
-  run('git', ['push', '-u', 'origin', BRANCH], { cwd: a.dir });
+  step(`Pushing ${job.branch} and opening its pull request on ${slug}`);
+  run('git', ['push', '-u', 'origin', job.branch], { cwd: a.dir });
   ensureLabels(slug);
-  const open = output('gh', ['pr', 'view', BRANCH, '--repo', slug, '--json', 'url,state', '-q', 'select(.state == "OPEN") | .url']);
+  const open = output('gh', ['pr', 'view', job.branch, '--repo', slug, '--json', 'url,state', '-q', 'select(.state == "OPEN") | .url']);
   if (open) return open;
   return (
-    output('gh', ['pr', 'create', '--repo', slug, '--base', base, '--head', BRANCH, '--title', 'chore: adopt the agent-kit layout', '--body', prBody(a, added)]) ??
-    fail(`${BRANCH} was pushed, but its pull request wasn't opened`)
+    output('gh', ['pr', 'create', '--repo', slug, '--base', base, '--head', job.branch, '--title', job.subject, '--body', job.body(a, added)]) ??
+    fail(`${job.branch} was pushed, but its pull request wasn't opened`)
   );
 }
 
-export async function adopt(argv: string[]): Promise<void> {
-  const { values, positionals } = parseArgs({
+export const adopt = (argv: string[]): Promise<void> => onBranch(ADOPT, argv);
+export const upgrade = (argv: string[]): Promise<void> => onBranch(UPGRADE, argv);
+
+/** adopt or upgrade: the job's work on its own branch, committed through the repo's hooks. */
+async function onBranch(job: Job, argv: string[]): Promise<void> {
+  const { values: parsed, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: {
-      title: { type: 'string' },
-      'brief-file': { type: 'string' },
-      pr: { type: 'boolean', default: false },
-      help: { type: 'boolean', short: 'h', default: false },
-    },
+    options: { ...job.options, pr: { type: 'boolean', default: false }, help: { type: 'boolean', short: 'h', default: false } },
   });
-  if (values.help) return void console.log(USAGE);
+  // The job's own options are all strings.
+  const values = parsed as { pr: boolean; help: boolean } & Record<string, string | undefined>;
+  if (values.help) return void console.log(job.usage);
   if (positionals.length > 1) fail('only one [dir] is allowed');
 
   const given = resolve(positionals[0] ?? '.');
@@ -256,36 +383,39 @@ export async function adopt(argv: string[]): Promise<void> {
   git(dir, 'rev-parse', '--verify', '-q', 'HEAD') ?? fail(`${dir} has no commits yet`);
   const current = git(dir, 'branch', '--show-current');
   // On its own branch, uncommitted changes are an earlier run's, whose commit failed: carry on with them.
-  if (git(dir, 'status', '--porcelain') && current !== BRANCH) fail(`${dir} has uncommitted changes; commit or stash them first`);
+  if (git(dir, 'status', '--porcelain') && current !== job.branch) fail(`${dir} has uncommitted changes; commit or stash them first`);
   checkNode();
+  const refused = job.refuse?.(dir);
+  if (refused) fail(refused);
   // It only lands in AGENTS.md's heading.
   const title = values.title ?? titleFromName(basename(dir).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
   if (title.includes('\n')) fail("--title can't contain newlines");
 
   const base = git(dir, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD')?.replace(/^origin\//, '');
-  if (current !== BRANCH) {
-    if (base && current !== base) warn(`${dir} is on ${current || 'a detached HEAD'}, not ${base}; ${BRANCH} starts from here`);
-    run('git', ['switch', '-q', ...(git(dir, 'rev-parse', '--verify', '-q', `refs/heads/${BRANCH}`) ? [] : ['-c']), BRANCH], { cwd: dir });
+  if (current !== job.branch) {
+    if (base && current !== base) warn(`${dir} is on ${current || 'a detached HEAD'}, not ${base}; ${job.branch} starts from here`);
+    run('git', ['switch', '-q', ...(git(dir, 'rev-parse', '--verify', '-q', `refs/heads/${job.branch}`) ? [] : ['-c']), job.branch], { cwd: dir });
   }
 
-  const a: Adoption = { dir, title, brief: values['brief-file'] ? readBrief(values['brief-file']) : undefined, changed: new Set(), todo: [] };
-  step(`Adopting ${dir} into the agent-kit layout, on ${BRANCH}`);
-  addFiles(a);
+  const briefPath = values['brief-file'];
+  const a: Adoption = { dir, title, brief: briefPath ? readBrief(briefPath) : undefined, changed: new Set(), todo: [] };
+  step(`${job.doing(dir)}, on ${job.branch}`);
+  job.work(a);
   if (git(dir, 'status', '--porcelain')) {
     run('git', ['add', '-A'], { cwd: dir });
     // What's staged, this run's and any an earlier run left when its commit failed.
     const staged = git(dir, 'diff', '--cached', '--name-only')?.split('\n').filter(Boolean) ?? [];
     // Through the repo's own hooks, as every commit after it.
-    run('git', ['commit', '-q', '-m', `chore: adopt the agent-kit layout (agent-kit ${KIT_VERSION})`], { cwd: dir });
+    run('git', ['commit', '-q', '-m', `${job.subject} (agent-kit ${KIT_VERSION})`], { cwd: dir });
     for (const path of staged) console.log(`  + ${path}`);
-  } else console.log('  nothing to add: the agent-kit layout is already here');
+  } else console.log(`  nothing to change: ${job.nothing}`);
 
   // Every path the branch adds or changes, this run or an earlier one.
   const added = (base && git(dir, 'diff', '--name-only', `origin/${base}...HEAD`)?.split('\n').filter(Boolean)) || [...a.changed];
-  const pr = values.pr ? openPr(a, base ?? 'main', added) : '';
+  const pr = values.pr ? openPr(job, a, base ?? 'main', added) : '';
 
-  console.log(`\nDone: ${dir}, on ${BRANCH}`);
+  console.log(`\nDone: ${dir}, on ${job.branch}`);
   if (a.todo.length) console.log(`Left for the team, as F-000:\n${a.todo.map((t) => `  - ${t}`).join('\n')}`);
-  console.log(pr ? `Next: review and merge ${pr}, then crew start.` : `Next: review ${BRANCH}, merge it, then crew start.`);
+  console.log(pr ? `Next: review and merge ${pr}, then ${job.next}.` : `Next: review ${job.branch}, merge it, then ${job.next}.`);
   console.log(`\nPROJECT_DIR=${dir}\nPROJECT_PR=${pr}`);
 }

@@ -17,6 +17,8 @@
 
 Each git worktree has its own `.env`, written by `node scripts/env.ts` from `.env.example`: its own ports (every `PORT` and `<NAME>_PORT`) and its own database (every `postgres://` URL). After `.env.example` changes, run `node scripts/env.ts --force`. Don't edit `.env` by hand or copy it between checkouts.
 
+Each feature's review state, `passes` and `attempts`, is in `state/<id>.json`, which only the Reviewer writes; a feature with no file hasn't passed and has no attempts. `PROGRESS.md` and `DECISIONS.md` merge line by line (`.gitattributes`), so two PRs that both append never conflict there.
+
 The tool that runs the agents (`crew` or `team` on homenix) brings its own commands for these files. Without one, read and edit them by hand, following the rules above.
 
 ## Rules for agents

@@ -59,6 +59,8 @@ API docs: http://127.0.0.1:3001/docs (Scalar) and `/openapi.json`.
 | `init.sh`               | One idempotent command from a fresh clone                                                                                                                  |
 | `project.json`          | How `init.sh` runs the app: `install`, `dev`, and `health` (a URL that answers once it's up); optional `seed` fills a fresh database with demo data      |
 
+Each feature's review state, `passes` and `attempts`, is in `state/<id>.json`, which only the Reviewer writes; a feature with no file hasn't passed and has no attempts. `PROGRESS.md` and `DECISIONS.md` merge line by line (`.gitattributes`), so two PRs that both append never conflict there.
+
 The tool that runs the agents (`crew` or `team` on homenix) brings its own commands for these files. Without one, read and edit them by hand, following the rules above.
 
 ## Rules for agents

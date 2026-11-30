@@ -21,6 +21,7 @@ copy or link to any MOF code or assets.
   - [With Claude Code: the agent-kit skill](#with-claude-code-the-agent-kit-skill)
   - [From the command line](#from-the-command-line)
   - [An existing repo: agent-kit adopt](#an-existing-repo-agent-kit-adopt)
+  - [An older project: agent-kit upgrade](#an-older-project-agent-kit-upgrade)
 - [Run it](#run-it)
 - [A project's life with an agent team](#a-projects-life-with-an-agent-team)
 - [Everyday commands](#everyday-commands)
@@ -173,6 +174,27 @@ agent-kit adopt [dir] [--title <title>] [--brief-file <path|->] [--pr]
 
 The last lines printed are `PROJECT_DIR=` and `PROJECT_PR=`.
 
+### An older project: agent-kit upgrade
+
+Up to 0.4, each feature's `passes` and `attempts` lived in `feature_list.json`, so every
+review edited the file every open PR was based on. `agent-kit upgrade` brings a project
+that an older agent-kit scaffolded or adopted up to this layout:
+
+- each feature's `passes` and `attempts` move to `.agent/state/<id>.json` (only for a
+  feature that has passed or has attempts; no file means neither);
+- `.agent/.gitattributes` merges `PROGRESS.md` and `DECISIONS.md` line by line;
+- agent-kit's own files, `scripts/check-agent-state.ts` and
+  `.agent/feature_list.schema.json`, are replaced with this version's;
+- `AGENTS.md` gets a line about `.agent/state/`.
+
+Unlike `adopt`, it replaces those files. It commits on the branch `agent-kit/upgrade`;
+`--pr` pushes it and opens a pull request. Merge it before the crew's next start: crew
+reads review state from `.agent/state/`, and the new check refuses `passes` in the list.
+
+```text
+agent-kit upgrade [dir] [--pr]
+```
+
 ## Run it
 
 In the new project:
@@ -255,10 +277,13 @@ In short:
    e2e test.
 5. **Review.** The Reviewer checks the PR against the feature's steps,
    the design review in `.agent/DESIGN.md` and
-   `.agent/SECURITY_CHECKLIST.md`. Only the Reviewer flips
-   a feature's `passes`.
+   `.agent/SECURITY_CHECKLIST.md`. Only the Reviewer writes a feature's review state,
+   `passes` and `attempts`, in its own file, `.agent/state/<id>.json`.
 6. **Track.** Each run appends one line to `.agent/PROGRESS.md`, and decisions go in
    `.agent/DECISIONS.md`. The Lead sets `.agent/STATUS` (`RUNNING`, `DONE` or `BLOCKED`).
+   Every PR appends to those two logs, so `.agent/.gitattributes` merges them line by
+   line (`merge=union`): a local rebase keeps both sides' lines instead of stopping on a
+   conflict. GitHub's own merge ignores it, so a PR that conflicts there is rebased locally.
 
 The hooks are the guard rails, and nobody skips them (`--no-verify` is against the rules):
 
