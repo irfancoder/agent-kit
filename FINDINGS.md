@@ -136,7 +136,8 @@ agent-kit is used as one skill, `SKILL.md` at the repo root, which homenix insta
 The kit itself is a CLI run with `pnpm dlx github:irfancoder/agent-kit#semver:^0`. It's
 TypeScript, bundled
 by esbuild into a committed `dist/agent-kit.mjs`, so `pnpm dlx` needs no build step. It
-has no runtime dependencies: its questions use `node:readline`. Releases are git tags.
+has no runtime dependencies: its questions (lists, checkboxes, text) are its own, on
+`node:readline`'s keypress events, and colour and spinners only show on a terminal. Releases are git tags.
 
 - **Public repo:** pnpm resolves `github:` packages with `git ls-remote` over HTTPS and
   never asks for credentials. While the repo was private that failed with

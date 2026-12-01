@@ -95,7 +95,9 @@ From there the team takes over (see
 
 ### From the command line
 
-Run it in a terminal and it asks for anything you don't pass as a flag:
+Run it in a terminal and it asks for anything you don't pass as a flag: the stack,
+database and components from a list (arrow keys), the extras (a GitHub repo, the brief) as
+checkboxes, then shows a recap to confirm before it creates anything:
 
 ```bash
 pnpm --config.dlx-cache-max-age=0 dlx github:irfancoder/agent-kit#semver:^0 ~/workspace/kedai-stock

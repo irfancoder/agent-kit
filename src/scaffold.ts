@@ -11,7 +11,8 @@ import {
 import { basename, join, sep } from 'node:path';
 import { layers } from './checks.ts';
 import { describe, type Options } from './options.ts';
-import { briefFile, KIT_DIR, KIT_VERSION, run, step, today } from './util.ts';
+import { check, task, tidy } from './ui.ts';
+import { briefFile, KIT_DIR, KIT_VERSION, run, today } from './util.ts';
 
 const SKIP = new Set(['node_modules', '.turbo', 'dist']);
 
@@ -94,20 +95,21 @@ function recordBrief(o: Options): void {
  */
 function writeEnv(o: Options): void {
   const server = process.env.DATABASE_URL ? ['--server', process.env.DATABASE_URL] : [];
-  run(process.execPath, ['scripts/env.ts', ...server], { cwd: o.dir, stdio: ['ignore', 'ignore', 'inherit'] });
+  run(process.execPath, ['scripts/env.ts', ...server], { cwd: o.dir, stdio: 'pipe' });
 }
 
 /** Creates the project and makes its first commit, through its own pre-commit hook. */
-export function scaffold(o: Options): void {
-  step(`Scaffolding ${o.name} (${describe(o)}) into ${o.dir}`);
-  copyTemplates(o);
-  addComponentLibrary(o);
-  writeEnv(o);
-  recordBrief(o);
+export async function scaffold(o: Options): Promise<void> {
+  check(`Writing ${o.name} (${describe(o)}) into ${tidy(o.dir)}`, () => {
+    copyTemplates(o);
+    addComponentLibrary(o);
+    writeEnv(o);
+    recordBrief(o);
+    run('git', ['init', '-q', '-b', 'main'], { cwd: o.dir });
+  });
   const here = { cwd: o.dir };
-  run('git', ['init', '-q', '-b', 'main'], here);
-  run('pnpm', ['install'], here);
-  run('pnpm', ['exec', 'oxfmt'], { ...here, stdio: ['ignore', 'ignore', 'inherit'] });
+  await task('Installing dependencies', 'pnpm', ['install'], here);
+  await task('Formatting', 'pnpm', ['exec', 'oxfmt'], { ...here, quiet: true });
   run('git', ['add', '-A'], here);
-  run('git', ['commit', '-q', '-m', `chore: scaffold via agent-kit ${KIT_VERSION}`], here);
+  await task('Making the first commit, through the pre-commit hook', 'git', ['commit', '-q', '-m', `chore: scaffold via agent-kit ${KIT_VERSION}`], here);
 }
