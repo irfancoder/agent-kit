@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
-import { fail } from './util.ts';
+import { type Choice, confirm, multiselect, select, text } from './prompts.ts';
+import { banner, bold, box, tidy } from './ui.ts';
+import { fail, untilde } from './util.ts';
 
 const USAGE = `agent-kit [dir] [options]
 agent-kit adopt [dir] [options]   (an existing repo: agent-kit adopt --help)
@@ -43,6 +43,25 @@ export type Db = 'hyperdrive' | 'd1';
 export const UIS = ['base-ui', 'ui-sdk'] as const;
 export type Ui = (typeof UIS)[number];
 
+// What each choice is, for the questions.
+const VARIANT_CHOICES: Choice<Variant>[] = [
+  { value: 'node-postgres', hint: 'Fastify on Node.js, Postgres on the shared server' },
+  { value: 'node-sqlite', hint: "Fastify on Node.js, SQLite in a file: nothing to run" },
+  { value: 'hono-cloudflare', hint: 'Hono on Cloudflare Workers' },
+];
+const DB_CHOICES: Choice<Db>[] = [
+  { value: 'hyperdrive', hint: 'Postgres through Hyperdrive' },
+  { value: 'd1', hint: "Cloudflare's SQLite" },
+];
+const UI_CHOICES: Choice<Ui>[] = [
+  { value: 'base-ui', hint: 'Base UI, stable' },
+  { value: 'ui-sdk', hint: 'ui-sdk, beta and changing quickly' },
+];
+const EXTRA_CHOICES: Choice<'github' | 'brief'>[] = [
+  { value: 'github', label: 'GitHub repo', hint: "private, pushed, with the Planner's issue (needs gh)" },
+  { value: 'brief', label: "Owner's brief", hint: 'add it now from a file, rather than later' },
+];
+
 export interface Options {
   dir: string;
   name: string;
@@ -63,12 +82,22 @@ export function titleFromName(name: string): string {
   return name.replace(/(^|-)([a-z0-9])/g, (_, dash: string, c: string) => (dash ? ' ' : '') + c.toUpperCase());
 }
 
+/** What's wrong with a project name, if anything. */
+function nameProblem(name: string): string | undefined {
+  if (!NAME.test(name)) return 'must be kebab-case (for example budget-tracker)';
+  if (name === 'kitapp') return "can't be the template placeholder 'kitapp'";
+  if (name.length > 50) return 'must be 50 characters or fewer';
+  return undefined;
+}
+
+/** The title lands inside TS and JSON string literals. */
+const titleProblem = (title: string) => (/['"\\\n]/.test(title) ? "can't contain quotes, backslashes or newlines" : undefined);
+
 function validate(o: Options): Options & { ui: Ui } {
-  if (!NAME.test(o.name)) fail('--name must be kebab-case (for example budget-tracker)');
-  if (o.name === 'kitapp') fail("--name can't be the template placeholder 'kitapp'");
-  if (o.name.length > 50) fail('--name must be 50 characters or fewer');
-  // The title lands inside TS and JSON string literals.
-  if (/['"\\\n]/.test(o.title)) fail("--title can't contain quotes, backslashes or newlines");
+  const name = nameProblem(o.name);
+  if (name) fail(`--name ${name}`);
+  const title = titleProblem(o.title);
+  if (title) fail(`--title ${title}`);
   if (!VARIANTS.includes(o.variant)) fail(`--variant must be ${VARIANTS.join(', ')}`);
   if (o.variant !== 'hono-cloudflare' && o.db) fail('--db only applies to --variant hono-cloudflare');
   if (o.variant === 'hono-cloudflare') {
@@ -86,9 +115,27 @@ export function usesPostgres(o: Options): boolean {
   return o.variant === 'node-postgres' || o.db === 'hyperdrive';
 }
 
+/** "node-postgres" or "hono-cloudflare with d1" */
+const stack = (variant: string, db?: string) => (db ? `${variant} with ${db}` : variant);
+
 /** "node-postgres, base-ui" or "hono-cloudflare with d1, ui-sdk" */
 export function describe(o: Options): string {
-  return `${o.db ? `${o.variant} with ${o.db}` : o.variant}, ${o.ui}`;
+  return `${stack(o.variant, o.db)}, ${o.ui}`;
+}
+
+/** The project's folder, from [dir] or the answer to "Folder". */
+function projectDir(dir: string): string {
+  return resolve(untilde(dir));
+}
+
+/** What's wrong with a brief's path, if anything, for the question. */
+function briefProblem(path: string): string | undefined {
+  if (!path) return "the brief's path, or Ctrl+C to stop";
+  try {
+    return readFileSync(projectDir(path), 'utf8').trim() ? undefined : 'that file is empty';
+  } catch {
+    return `can't read ${path}`;
+  }
 }
 
 export function readBrief(path: string): string {
@@ -137,30 +184,57 @@ export async function getOptions(argv: string[]): Promise<(Options & { ui: Ui })
   let github = values.github;
 
   if (interactive) {
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const ask = async (question: string, fallback?: string) =>
-      (await rl.question(fallback ? `${question} (${fallback}) ` : `${question} `)).trim() || fallback || '';
-    try {
-      name ??= await ask('Project name, kebab-case:');
-      title ??= await ask('Display name:', titleFromName(name));
-      variant ??= await ask(`Variant, ${VARIANTS.join(', ')}:`, VARIANTS[0]);
-      if (variant === 'hono-cloudflare') db ??= await ask('Database, hyperdrive or d1:', 'hyperdrive');
-      ui ??= await ask('Components, base-ui (stable) or ui-sdk (beta):', UIS[0]);
-      dirArg ??= await ask('Folder:', `./${name}`);
-      if (!briefFile) {
-        const path = await ask("Path to the owner's brief (blank to add it later):");
-        if (path) brief = readBrief(path);
-      }
-      github ||= /^y/i.test(await ask('Create the private GitHub repo and push? y/N', 'N'));
-    } finally {
-      rl.close();
+    // The banner comes with the first question; a run given everything goes straight on.
+    let asked = false;
+    const ask = <T>(question: () => Promise<T>): Promise<T> => {
+      if (!asked) banner('Start a project, ready for an agent team');
+      asked = true;
+      return question();
+    };
+    name ??= await ask(() => text('Project name', { hint: 'kebab-case, like budget-tracker', check: nameProblem }));
+    title ??= await ask(() => text('Display name', { initial: titleFromName(name!), check: titleProblem }));
+    variant ??= await ask(() => select('Stack', VARIANT_CHOICES));
+    if (variant === 'hono-cloudflare') db ??= await ask(() => select('Database', DB_CHOICES));
+    ui ??= await ask(() => select('Components', UI_CHOICES));
+    dirArg ??= await ask(() =>
+      text('Folder', {
+        initial: `./${name}`,
+        paths: true,
+        check: (dir) => (existsSync(projectDir(dir)) ? `${tidy(projectDir(dir))} already exists` : undefined),
+      }),
+    );
+
+    // The add-ons not already chosen on the command line.
+    const extras = EXTRA_CHOICES.filter((c) => (c.value === 'github' ? !github : !briefFile));
+    const picked = extras.length ? await ask(() => multiselect('Extras', extras)) : [];
+    github ||= picked.includes('github');
+    if (picked.includes('brief')) {
+      const path = await text("Path to the owner's brief", { check: briefProblem, paths: true });
+      brief = readBrief(projectDir(path));
+    }
+
+    if (asked) {
+      console.log();
+      box(
+        [
+          ['name', name],
+          ['title', title],
+          ['stack', stack(variant, db)],
+          ['components', ui],
+          ['folder', tidy(projectDir(dirArg))],
+          ['brief', brief === undefined ? 'later' : 'added'],
+          ['github', github ? 'private repo, pushed, with the Planner\'s issue' : 'no'],
+        ],
+        bold('Ready to create'),
+      );
+      if (!(await confirm('Create it?'))) fail('cancelled');
+      console.log();
     }
   }
 
   if (!name) fail('pass a [dir] or --name');
   return validate({
-    // The shell expands ~ in arguments; a typed answer needs it done here.
-    dir: resolve((dirArg ?? `./${name}`).replace(/^~(?=\/|$)/, homedir())),
+    dir: projectDir(dirArg ?? `./${name}`),
     name,
     title: title || titleFromName(name),
     variant: (variant ?? VARIANTS[0]) as Variant,

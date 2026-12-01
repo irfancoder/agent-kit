@@ -3,7 +3,8 @@ import { checkMachine } from './checks.ts';
 import { publish } from './github.ts';
 import { getOptions } from './options.ts';
 import { scaffold } from './scaffold.ts';
-import { KitError, step } from './util.ts';
+import { check, done, error, tidy } from './ui.ts';
+import { KitError } from './util.ts';
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -12,21 +13,27 @@ async function main(): Promise<void> {
   const o = await getOptions(argv);
   if (!o) return;
 
-  step('Checking the machine');
-  checkMachine(o);
+  check('Checking the machine', () => checkMachine(o));
   if (o.check) return;
 
-  scaffold(o);
-  const { repo, issue } = o.github ? publish(o) : { repo: '', issue: '' };
+  await scaffold(o);
+  const { repo, issue } = o.github ? await publish(o) : { repo: '', issue: '' };
 
-  console.log(`\nDone: ${o.dir} (${o.title})`);
-  if (!o.github) console.log(`Next: cd ${o.dir} && ./.agent/init.sh, then read AGENTS.md.`);
-  console.log(`\nPROJECT_DIR=${o.dir}\nPROJECT_REPO=${repo}\nPROJECT_ISSUE=${issue}`);
+  done(
+    `Created ${o.title}`,
+    [
+      ['folder', tidy(o.dir)],
+      ['repo', repo],
+      ['issue', issue],
+      ['next', o.github ? '' : `cd ${tidy(o.dir)} && ./.agent/init.sh, then read AGENTS.md`],
+    ],
+    { PROJECT_DIR: o.dir, PROJECT_REPO: repo, PROJECT_ISSUE: issue },
+  );
 }
 
-main().catch((error: unknown) => {
+main().catch((e: unknown) => {
   // Ctrl+C or Ctrl+D at a question.
-  if (error instanceof Error && error.name === 'AbortError') error = new KitError('cancelled');
-  console.error(`agent-kit: ${error instanceof KitError ? error.message : String(error)}`);
+  if (e instanceof Error && e.name === 'AbortError') e = new KitError('cancelled');
+  error(e instanceof KitError ? e.message : String(e));
   process.exit(1);
 });

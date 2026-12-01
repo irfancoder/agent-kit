@@ -4,7 +4,8 @@ import { parseArgs } from 'node:util';
 import { checkNode } from './checks.ts';
 import { ensureLabels } from './github.ts';
 import { readBrief, titleFromName } from './options.ts';
-import { briefFile, fail, KIT_DIR, KIT_VERSION, output, run, step, today, warn } from './util.ts';
+import { dim, done, green, step, tidy, warn } from './ui.ts';
+import { briefFile, fail, KIT_DIR, KIT_VERSION, output, run, today } from './util.ts';
 
 const USAGE = `agent-kit adopt [dir] [options]
 
@@ -438,15 +439,22 @@ async function onBranch(job: Job, argv: string[]): Promise<void> {
     const staged = git(dir, 'diff', '--cached', '--name-only')?.split('\n').filter(Boolean) ?? [];
     // Through the repo's own hooks, as every commit after it.
     run('git', ['commit', '-q', '-m', `${job.subject} (agent-kit ${KIT_VERSION})`], { cwd: dir });
-    for (const path of staged) console.log(`  + ${path}`);
-  } else console.log(`  nothing to change: ${job.nothing}`);
+    for (const path of staged) console.log(`  ${green('+')} ${path}`);
+  } else console.log(`  ${dim(`nothing to change: ${job.nothing}`)}`);
 
   // Every path the branch adds or changes, this run or an earlier one.
   const added = (base && git(dir, 'diff', '--name-only', `origin/${base}...HEAD`)?.split('\n').filter(Boolean)) || [...a.changed];
   const pr = values.pr ? openPr(job, a, base ?? 'main', added) : '';
 
-  console.log(`\nDone: ${dir}, on ${job.branch}`);
-  if (a.todo.length) console.log(`Left for the team, as F-000:\n${a.todo.map((t) => `  - ${t}`).join('\n')}`);
-  console.log(pr ? `Next: review and merge ${pr}, then ${job.next}.` : `Next: review ${job.branch}, merge it, then ${job.next}.`);
-  console.log(`\nPROJECT_DIR=${dir}\nPROJECT_PR=${pr}`);
+  if (a.todo.length) console.log(`\nLeft for the team, as F-000:\n${a.todo.map((t) => `  - ${t}`).join('\n')}`);
+  done(
+    'Done',
+    [
+      ['folder', tidy(dir)],
+      ['branch', job.branch],
+      ['pr', pr],
+      ['next', pr ? `review and merge the PR, then ${job.next}` : `review ${job.branch}, merge it, then ${job.next}`],
+    ],
+    { PROJECT_DIR: dir, PROJECT_PR: pr },
+  );
 }
