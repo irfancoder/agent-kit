@@ -291,7 +291,11 @@ The hooks are the guard rails, and nobody skips them (`--no-verify` is against t
 
 - **pre-commit:** format, lint, `.agent/` check, type check, unit tests.
 - **pre-push:** the `@smoke` e2e tests (`pnpm e2e:smoke`), a few fast checks of the core
-  journeys. The Reviewer runs the whole suite (`pnpm e2e`) before merging.
+  journeys, then the e2e tests the branch changed or touched (Playwright's
+  `--only-changed`, in `packages/e2e/scripts/pre-push.ts`). The Reviewer runs the whole suite (`pnpm e2e`)
+  before merging.
+- A commit or push that only changes `.agent/` (review state, plans, logs) skips the type
+  check, the unit tests and the e2e tests.
 
 Agents never deploy: no variant has deploy scripts or real credentials.
 
@@ -305,7 +309,7 @@ Run these in the project:
 | `pnpm test` | Unit tests (Rstest) |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format` | Types, Oxlint, oxfmt (writes) |
 | `pnpm e2e` | All e2e tests (Playwright). Starts its own database, api and web |
-| `pnpm e2e:smoke` | Only the `@smoke` tests, which pre-push runs |
+| `pnpm e2e:smoke` | Only the `@smoke` tests, which pre-push runs (then the branch's changed e2e tests) |
 | `pnpm build` | Production build |
 | `pnpm exec lefthook run pre-commit --all-files` | Run a hook by hand |
 
@@ -399,7 +403,7 @@ to add a component.
 - **`apps/api`:** the variant's api, validated against `packages/contracts` (Valibot),
   which also generates the OpenAPI document.
 - **`packages/e2e`:** Playwright e2e tests, which start their own database, api and web;
-  the `@smoke` ones run on every push.
+  the `@smoke` ones, and the ones the branch changed, run on every push that changes code.
 - **Checks:** Oxlint, oxfmt, Rstest and lefthook.
 - **Guides for agents:** `AGENTS.md`, the `.agent/` coordination files, `.agent/DESIGN.md`
   (the design review and the design ticket's steps, with impeccable) and

@@ -1,5 +1,7 @@
 # Git hooks. Never skip them (no --no-verify) and never edit them to get past a failure.
 # Run one by hand with: pnpm exec lefthook run pre-commit --all-files
+# A commit or push that only changes .agent/ (review state, plans, logs) skips the type
+# check, the unit tests and the e2e tests: it can't change what they check.
 pre-commit:
   parallel: true
   commands:
@@ -10,12 +12,16 @@ pre-commit:
     agent-state:
       run: pnpm check:agent
     typecheck:
+      exclude: [".agent/**"]
       run: pnpm typecheck
     test:
+      exclude: [".agent/**"]
       run: pnpm turbo run test
 
 pre-push:
   commands:
-    # The @smoke e2e tests; the reviewer runs the whole suite (pnpm e2e).
-    e2e-smoke:
-      run: pnpm e2e:smoke
+    # The @smoke e2e tests, then the e2e tests this branch changed or touched; the
+    # reviewer runs the whole suite (pnpm e2e).
+    e2e:
+      exclude: [".agent/**"]
+      run: node packages/e2e/scripts/pre-push.ts

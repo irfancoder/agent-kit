@@ -51,6 +51,19 @@ const ADOPT_LAYER = join(KIT_DIR, 'templates/adopt');
 
 /** agent-kit's own files in a project: an upgrade replaces them with this version's. */
 const KIT_OWNED = ['scripts/check-agent-state.ts', '.agent/feature_list.schema.json', '.agent/.gitattributes'];
+/** The same for a scaffolded project's files, which an adopted repo doesn't have. */
+const KIT_OWNED_SCAFFOLDED = ['packages/e2e/scripts/pre-push.ts'];
+/** templates/shared: a scaffolded project's files. */
+const SHARED_LAYER = join(KIT_DIR, 'templates/shared');
+/** Earlier lefthook.yml blocks (agent-kit before 0.6.0), and this version's. */
+const HOOK_BLOCKS: [string, string][] = [
+  ['    typecheck:\n      run: pnpm typecheck\n', '    typecheck:\n      exclude: [".agent/**"]\n      run: pnpm typecheck\n'],
+  ['    test:\n      run: pnpm turbo run test\n', '    test:\n      exclude: [".agent/**"]\n      run: pnpm turbo run test\n'],
+  [
+    '    # The @smoke e2e tests; the reviewer runs the whole suite (pnpm e2e).\n    e2e-smoke:\n      run: pnpm e2e:smoke\n',
+    '    # The @smoke e2e tests, then the e2e tests this branch changed or touched; the\n    # reviewer runs the whole suite (pnpm e2e).\n    e2e:\n      exclude: [".agent/**"]\n      run: node packages/e2e/scripts/pre-push.ts\n',
+  ],
+];
 /** The line in AGENTS.md (both templates) that the state paragraph goes before. */
 const TOOL_LINE = 'The tool that runs the agents';
 /** The paragraph about .agent/state/, as the adopt template has it. */
@@ -241,12 +254,32 @@ function addFiles(a: Adoption): void {
   }
 }
 
+/**
+ * A scaffolded project's hooks: the pre-push script, and lefthook.yml's blocks as this
+ * version has them, where the project still has agent-kit's earlier ones. Blocks the
+ * project changed itself get a warning instead.
+ */
+function upgradeHooks(a: Adoption): void {
+  if (!existsSync(join(a.dir, 'packages/e2e/package.json')) || !existsSync(join(a.dir, 'lefthook.yml'))) return;
+  for (const path of KIT_OWNED_SCAFFOLDED) refresh(a, SHARED_LAYER, path);
+  const hooks = read(a, 'lefthook.yml');
+  const next = HOOK_BLOCKS.reduce((text, [before, after]) => text.replace(before, after), hooks);
+  if (next !== hooks) write(a, 'lefthook.yml', next);
+  if (HOOK_BLOCKS.some(([, after]) => !next.includes(after)))
+    warn("lefthook.yml isn't agent-kit's: give typecheck, test and the pre-push e2e `exclude: [\".agent/**\"]`, and have pre-push run node packages/e2e/scripts/pre-push.ts");
+}
+
+/** A file of agent-kit's in the project, written from the layer when it's missing or differs. */
+function refresh(a: Adoption, layer: string, path: string): void {
+  const from = readFileSync(join(layer, path), 'utf8');
+  if (!existsSync(join(a.dir, path)) || read(a, path) !== from) write(a, path, from);
+}
+
 /** The upgrade: agent-kit's own files at this version, and review state out of the shared list. */
 function upgradeFiles(a: Adoption): void {
-  for (const path of KIT_OWNED) {
-    const from = readFileSync(join(AGENT_LAYER, path), 'utf8');
-    if (!existsSync(join(a.dir, path)) || read(a, path) !== from) write(a, path, from);
-  }
+  for (const path of KIT_OWNED) refresh(a, AGENT_LAYER, path);
+
+  upgradeHooks(a);
 
   // A shared list that every review edited made every open PR conflict; one file per feature can't.
   const list = JSON.parse(read(a, '.agent/feature_list.json')) as Record<string, unknown>[];
