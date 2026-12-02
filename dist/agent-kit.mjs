@@ -642,6 +642,16 @@ var SCAFFOLDED = "Scaffolded by agent-kit";
 var AGENT_LAYER = join3(KIT_DIR, "templates/agent");
 var ADOPT_LAYER = join3(KIT_DIR, "templates/adopt");
 var KIT_OWNED = ["scripts/check-agent-state.ts", ".agent/feature_list.schema.json", ".agent/.gitattributes"];
+var KIT_OWNED_SCAFFOLDED = ["packages/e2e/scripts/pre-push.ts"];
+var SHARED_LAYER = join3(KIT_DIR, "templates/shared");
+var HOOK_BLOCKS = [
+  ["    typecheck:\n      run: pnpm typecheck\n", '    typecheck:\n      exclude: [".agent/**"]\n      run: pnpm typecheck\n'],
+  ["    test:\n      run: pnpm turbo run test\n", '    test:\n      exclude: [".agent/**"]\n      run: pnpm turbo run test\n'],
+  [
+    "    # The @smoke e2e tests; the reviewer runs the whole suite (pnpm e2e).\n    e2e-smoke:\n      run: pnpm e2e:smoke\n",
+    '    # The @smoke e2e tests, then the e2e tests this branch changed or touched; the\n    # reviewer runs the whole suite (pnpm e2e).\n    e2e:\n      exclude: [".agent/**"]\n      run: node packages/e2e/scripts/pre-push.ts\n'
+  ]
+];
 var TOOL_LINE = "The tool that runs the agents";
 var stateNote = () => /^Each feature's review state.*\n\n/m.exec(readFileSync4(join3(ADOPT_LAYER, "AGENTS.section.md"), "utf8"))[0];
 var git = (dir, ...args) => output("git", ["-C", dir, ...args]);
@@ -808,11 +818,22 @@ ${section}`);
     );
   }
 }
+function upgradeHooks(a) {
+  if (!existsSync3(join3(a.dir, "packages/e2e/package.json")) || !existsSync3(join3(a.dir, "lefthook.yml"))) return;
+  for (const path of KIT_OWNED_SCAFFOLDED) refresh(a, SHARED_LAYER, path);
+  const hooks = read(a, "lefthook.yml");
+  const next = HOOK_BLOCKS.reduce((text2, [before, after]) => text2.replace(before, after), hooks);
+  if (next !== hooks) write(a, "lefthook.yml", next);
+  if (HOOK_BLOCKS.some(([, after]) => !next.includes(after)))
+    warn("lefthook.yml isn't agent-kit's: give typecheck, test and the pre-push e2e `exclude: [\".agent/**\"]`, and have pre-push run node packages/e2e/scripts/pre-push.ts");
+}
+function refresh(a, layer, path) {
+  const from = readFileSync4(join3(layer, path), "utf8");
+  if (!existsSync3(join3(a.dir, path)) || read(a, path) !== from) write(a, path, from);
+}
 function upgradeFiles(a) {
-  for (const path of KIT_OWNED) {
-    const from = readFileSync4(join3(AGENT_LAYER, path), "utf8");
-    if (!existsSync3(join3(a.dir, path)) || read(a, path) !== from) write(a, path, from);
-  }
+  for (const path of KIT_OWNED) refresh(a, AGENT_LAYER, path);
+  upgradeHooks(a);
   const list2 = JSON.parse(read(a, ".agent/feature_list.json"));
   let moved = false;
   for (const item of list2) {

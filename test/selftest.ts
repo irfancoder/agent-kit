@@ -161,6 +161,9 @@ function selftestUpgrade(): void {
     '.agent/PROGRESS.md': '2026-01-01 | lead | start | first line | next', // no final newline, as a bad hand merge leaves it
     '.agent/DECISIONS.md': '- 2026-01-01 — a decision — a reason\n', // bullets, as duit's are
     'scripts/check-agent-state.ts': '// an older check\n',
+    // The hooks a scaffold before 0.6.0 had.
+    'lefthook.yml': 'pre-commit:\n  commands:\n    typecheck:\n      run: pnpm typecheck\n    test:\n      run: pnpm turbo run test\n\npre-push:\n  commands:\n    # The @smoke e2e tests; the reviewer runs the whole suite (pnpm e2e).\n    e2e-smoke:\n      run: pnpm e2e:smoke\n',
+    'packages/e2e/package.json': '{ "name": "e2e" }\n',
     // A formatter that records the files it was given.
     'package.json': '{ "name": "old-layout", "scripts": { "format": "node -e \\"require(\'fs\').writeFileSync(\'formatted.txt\', process.argv.slice(1).sort().join(\'\\\\n\'))\\"" } }\n',
   };
@@ -185,6 +188,11 @@ function selftestUpgrade(): void {
   if (existsSync(join(dir, '.agent/state/F-003.json'))) fail('upgrade:a state file for F-003, which has neither');
   if (!read('.agent/PROGRESS.md').endsWith('\n')) fail("upgrade:PROGRESS.md still doesn't end with a newline");
   if (!read('AGENTS.md').includes('state/<id>.json')) fail("upgrade:AGENTS.md doesn't mention .agent/state/");
+  const hooks = read('lefthook.yml');
+  if (hooks.split('exclude: [".agent/**"]').length !== 4 || !hooks.includes('run: node packages/e2e/scripts/pre-push.ts') || hooks.includes('e2e-smoke'))
+    fail("upgrade:lefthook.yml isn't this version's hooks", log);
+  if (read('packages/e2e/scripts/pre-push.ts') !== readFileSync(join(KIT_DIR, 'templates/shared/packages/e2e/scripts/pre-push.ts'), 'utf8'))
+    fail('upgrade:no pre-push e2e script');
   if (!sh('node', ['scripts/check-agent-state.ts'], dir, log)) fail('upgrade:.agent/ check after the upgrade', log);
   const head = () => output('git', ['-C', dir, 'rev-parse', 'HEAD']);
   const before = head();
