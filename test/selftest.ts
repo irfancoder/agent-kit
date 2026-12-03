@@ -12,7 +12,7 @@
 // --only-shell chromium). The Postgres variants use homenix's shared server (postgres://dev:dev@
 // 127.0.0.1:5432), or the one in DATABASE_URL; its role needs CREATEDB.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseEnv } from 'node:util';
@@ -122,6 +122,22 @@ function selftestAdopt(): void {
   for (const key of ['PORT', 'ADMIN_PORT', 'API_URL', 'DATABASE_URL'])
     if (mainEnv[key] === treeEnv[key]) fail(`adopt:worktree shares ${key} with the main checkout`);
   if (treeEnv.API_URL !== `http://127.0.0.1:${treeEnv.PORT}/api`) fail(`adopt:API_URL didn't follow PORT (${treeEnv.API_URL})`);
+
+  // Settings added to .env.example later reach an existing .env (main checkout and
+  // worktree alike), without touching what it already says or its own settings.
+  appendFileSync(join(dir, '.env'), 'LOCAL_ONLY=mine\n');
+  writeFileSync(join(dir, '.env.example'), `${read('.env.example')}MAILER=log\nAPP_URL=http://127.0.0.1:4000\nMAIL_PORT=4200\n`);
+  writeFileSync(join(tree, '.env.example'), read('.env.example'));
+  if (!sh('node', ['scripts/env.ts'], dir, log) || !sh('node', ['scripts/env.ts'], tree, log)) return fail('adopt:env.ts adding settings', log);
+  const [mainAfter, treeAfter] = [dir, tree].map((d) => parseEnv(readFileSync(join(d, '.env'), 'utf8')));
+  if (mainAfter.MAILER !== 'log' || mainAfter.APP_URL !== 'http://127.0.0.1:4000' || mainAfter.MAIL_PORT !== '4200')
+    fail(`adopt:the main .env didn't gain .env.example's new settings (${JSON.stringify(mainAfter)})`);
+  if (mainAfter.LOCAL_ONLY !== 'mine' || mainAfter.DATABASE_URL !== mainEnv.DATABASE_URL) fail("adopt:adding settings changed the main .env's own");
+  if (treeAfter.PORT !== treeEnv.PORT || treeAfter.DATABASE_URL !== treeEnv.DATABASE_URL) fail("adopt:adding settings changed the worktree's ports or database");
+  if (treeAfter.APP_URL !== `http://127.0.0.1:${treeEnv.PORT}` || !treeAfter.MAIL_PORT || treeAfter.MAIL_PORT === '4200')
+    fail(`adopt:the worktree's new settings didn't get its own port (${treeAfter.APP_URL}, ${treeAfter.MAIL_PORT})`);
+  const again = readFileSync(join(dir, '.env'), 'utf8');
+  if (!sh('node', ['scripts/env.ts'], dir, log) || readFileSync(join(dir, '.env'), 'utf8') !== again) fail('adopt:a second env.ts run changed .env');
 }
 
 /** agent-kit adopt on a project an older agent-kit scaffolded: it only fills in the missing files. */
