@@ -3,8 +3,9 @@
 // agents on the project (crew, team) passes its choices as flags instead of writing
 // .env itself.
 //
-//   node scripts/env.ts                  write .env if it's missing (pnpm dev, init.sh and
-//                                        the e2e runner run this)
+//   node scripts/env.ts                  write .env if it's missing, or add the settings
+//                                        .env.example has that it lacks, leaving the rest
+//                                        alone (pnpm dev, init.sh and the e2e runner run this)
 //   node scripts/env.ts --force          rewrite it after a change to .env.example, keeping
 //                                        its current values unless a flag changes them
 //   --port <n> --web-port <n>            PORT and WEB_PORT (the api's and the web app's)
@@ -78,14 +79,17 @@ function databaseName(raw: string): string {
 const root = join(import.meta.dirname, '..');
 const target = join(root, '.env');
 const examplePath = join(root, '.env.example');
+const read = (file: string) => (existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {});
+/** Settings .env.example has that an existing .env lacks (added to .env.example since). */
+const lacking = () =>
+  existsSync(target) ? Object.keys(parseEnv(readFileSync(examplePath, 'utf8'))).filter((key) => !(key in read(target))) : [];
 if (!existsSync(examplePath)) {
   if (flags.force) console.error('env: no .env.example, so no .env to write');
-} else if (flags.force || !existsSync(target)) {
+} else if (flags.force || !existsSync(target) || lacking().length) {
   // The main checkout is the one whose .git folder is the repo's common git dir.
   const [top = '', common = ''] = git(root, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir').split('\n');
   const main = dirname(common);
   const worktree = top !== '' && top !== main;
-  const read = (file: string) => (existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {});
   const example = readFileSync(examplePath, 'utf8');
   const defaults = parseEnv(example);
   const mainEnv = worktree ? read(join(main, '.env')) : {};
@@ -123,12 +127,23 @@ if (!existsSync(examplePath)) {
       return current[key] === undefined ? line : `${key}=${current[key]}`;
     });
 
-  try {
-    // Without --force, never overwrite: another run (init.sh and a hook at once) may have
-    // written it first.
-    writeFileSync(target, env, { flag: flags.force ? 'w' : 'wx' });
-    console.error(`env: wrote ${target}`);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  // Without --force, an existing .env only gains the settings it lacks, worked out as
+  // above; what it already says (and settings of its own) stays as it is.
+  const added = flags.force ? [] : lacking();
+  if (added.length) {
+    // In .env.example's order.
+    const lines = env.split('\n').filter((line) => added.includes(/^(\w+)=/.exec(line)?.[1] ?? ''));
+    const before = readFileSync(target, 'utf8');
+    writeFileSync(target, `${before}${before.endsWith('\n') || !before ? '' : '\n'}\n# Added from .env.example\n${lines.join('\n')}\n`);
+    console.error(`env: added ${added.join(', ')} to ${target}, from .env.example`);
+  } else if (flags.force || !existsSync(target)) {
+    try {
+      // Without --force, never overwrite: another run (init.sh and a hook at once) may have
+      // written it first.
+      writeFileSync(target, env, { flag: flags.force ? 'w' : 'wx' });
+      console.error(`env: wrote ${target}`);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
   }
 }
