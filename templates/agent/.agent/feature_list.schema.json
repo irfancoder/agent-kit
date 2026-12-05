@@ -41,6 +41,11 @@
         "description": "Feature ids"
       },
       "parallel_ok": { "type": "boolean", "description": "Safe to build alongside other work" },
+      "touches": {
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 },
+        "description": "Path prefixes or areas this feature edits (e.g. apps/api/invoices, packages/contracts). Required to parallelize when parallel_ok is true."
+      },
       "priority": { "type": "integer", "minimum": 1, "description": "1 = highest" },
       "kind": { "enum": ["feature", "design-polish"] }
     }
