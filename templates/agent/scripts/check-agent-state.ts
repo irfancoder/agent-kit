@@ -22,9 +22,13 @@ const FIELDS: Record<string, [(v: unknown) => boolean, string]> = {
   steps: [(v) => Array.isArray(v) && v.length > 0 && v.every(isText), 'must be a non-empty list of non-empty strings'],
   depends_on: [(v) => Array.isArray(v) && v.every((d) => typeof d === 'string' && ID.test(d)), 'must be a list of ids like F-012'],
   parallel_ok: [isBool, 'must be true or false'],
+  touches: [(v) => Array.isArray(v) && v.every(isText), 'must be a list of non-empty path prefixes'],
   priority: [(v) => isCount(v, 1), 'must be a whole number, 1 or more'],
   kind: [(v) => KINDS.includes(v as string), `must be ${KINDS.join(' or ')}`],
 };
+
+/** Fields an item may leave out. */
+const OPTIONAL = new Set(['touches']);
 
 /** .agent/state/<id>.json: a feature's review state. A feature with no file hasn't passed and has no attempts. */
 const STATE: Record<string, [(v: unknown) => boolean, string]> = {
@@ -40,7 +44,7 @@ const problems: string[] = [];
 function checkFields(obj: Record<string, unknown>, spec: typeof FIELDS, where: string, sep: string, unknown: (field: string) => string): string[] {
   return [
     ...Object.entries(spec).flatMap(([field, [ok, message]]) =>
-      !(field in obj) ? [`${where}${sep}${field}: is missing`] : ok(obj[field]) ? [] : [`${where}${sep}${field}: ${message}`],
+      !(field in obj) ? (OPTIONAL.has(field) ? [] : [`${where}${sep}${field}: is missing`]) : ok(obj[field]) ? [] : [`${where}${sep}${field}: ${message}`],
     ),
     ...Object.keys(obj).filter((field) => !(field in spec)).map((field) => `${where}${sep}${field}: ${unknown(field)}`),
   ];

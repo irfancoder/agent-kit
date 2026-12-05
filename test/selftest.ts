@@ -226,6 +226,17 @@ function selftestUpgrade(): void {
   refuses('.agent/state/F-003.json', '{ "passes": "yes", "attempts": 0 }\n', 'a state file with a bad passes');
   refuses('.agent/DECISIONS.md', '2026-01-01 — no newline', 'a log without a final newline');
   refuses('.agent/feature_list.json', `${JSON.stringify([item('F-001', true, 0)], null, 2)}\n`, 'passes back in the list');
+  // touches is optional, and when it's there, a list of path prefixes (crew parallelizes on it).
+  const listed = (touches: unknown) => {
+    const { passes: _p, attempts: _a, ...rest } = item('F-001', true, 0);
+    return `${JSON.stringify([{ ...rest, ...(touches === undefined ? {} : { touches }) }, ...JSON.parse(read('.agent/feature_list.json')).slice(1)], null, 2)}\n`;
+  };
+  refuses('.agent/feature_list.json', listed('apps/web'), 'touches as a string');
+  refuses('.agent/feature_list.json', listed(['']), 'an empty touches prefix');
+  const kept = read('.agent/feature_list.json');
+  writeFileSync(join(dir, '.agent/feature_list.json'), listed(['apps/web/invoices']));
+  if (!sh('node', ['scripts/check-agent-state.ts'], dir, log)) fail('upgrade:the check refused a feature with touches', log);
+  writeFileSync(join(dir, '.agent/feature_list.json'), kept);
 
   // Two branches append to both logs; a rebase keeps both sides' lines, no conflict.
   const git = (...args: string[]) => sh('git', args, dir, log);
