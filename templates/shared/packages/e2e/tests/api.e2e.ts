@@ -1,6 +1,6 @@
 import { Health } from '@kitapp/contracts';
-import { expect, test } from '@playwright/test';
 import * as v from 'valibot';
+import { expect, test } from '../fixtures.ts';
 
 test('GET /healthz returns ok', { tag: '@smoke' }, async ({ request }) => {
   // The web server proxies /api/* to the api.

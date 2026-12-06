@@ -700,11 +700,11 @@ function scriptsOf(dir) {
   }
 }
 function projectJson(dir) {
-  if (!existsSync3(join3(dir, "package.json"))) return { install: "", dev: "", health: "" };
+  if (!existsSync3(join3(dir, "package.json"))) return { install: "", dev: "", e2e: "", health: "" };
   const { pm, install } = packageManager(dir);
   const scripts = scriptsOf(dir);
   if (!scripts) warn("package.json isn't valid JSON; leaving the dev command to F-000");
-  return { install, dev: scripts?.dev ? `${pm} run dev` : "", health: "" };
+  return { install, dev: scripts?.dev ? `${pm} run dev` : "", e2e: "", health: "" };
 }
 function wireHook(a) {
   const lefthook = ["lefthook.yml", ".lefthook.yml", "lefthook.yaml", ".lefthook.yaml"].find((f) => existsSync3(join3(a.dir, f)));

@@ -1,4 +1,4 @@
 {
   "extends": "@kitapp/tsconfig/node.json",
-  "include": ["playwright.config.ts", "tests"]
+  "include": ["playwright.config.ts", "fixtures.ts", "tests"]
 }

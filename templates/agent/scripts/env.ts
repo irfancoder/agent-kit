@@ -28,7 +28,8 @@ import { parseArgs, parseEnv } from 'node:util';
 
 const POSTGRES_URL = /^(\w+)=(postgres(?:ql)?:\/\/.+)$/gm;
 const PORT_KEY = /^(\w+_)?PORT$/;
-// Postgres names are at most 63 bytes, and e2e runs add `_e2e`.
+// Postgres names are at most 63 bytes. Four are left spare, for the `_e2e` copy e2e runs
+// once made, so a long name stays the one older checkouts got.
 const MAX_NAME = 63 - '_e2e'.length;
 
 const { values: flags } = parseArgs({

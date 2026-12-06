@@ -1,6 +1,7 @@
 // Builds the CLI (and checks the committed dist/ matches), scaffolds every variant with
-// it into a temp folder (its first commit runs pre-commit), runs pre-push in each, and
-// checks that no placeholder is left. Exits non-zero on any failure.
+// it into a temp folder (its first commit runs pre-commit), runs pre-push in each, then
+// the whole e2e suite three times over in parallel against the app init.sh --e2e
+// started, and checks that no placeholder is left. Exits non-zero on any failure.
 //
 //   pnpm test                          all variants
 //   pnpm test node-postgres            one variant[:db][+ui]: hono-cloudflare:d1 picks a
@@ -13,6 +14,7 @@
 // 127.0.0.1:5432), or the one in DATABASE_URL; its role needs CREATEDB.
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseEnv } from 'node:util';
@@ -45,6 +47,34 @@ function shAsync(cmd: string, args: string[], cwd: string, log: string): Promise
       done(code === 0);
     });
   });
+}
+
+/** Free ports, held open together until all are picked so none repeats. */
+async function freePorts(count: number): Promise<number[]> {
+  const servers = await Promise.all(
+    Array.from({ length: count }, () => new Promise<Server>((done) => {
+      const server = createServer().listen(0, '127.0.0.1', () => done(server));
+    })),
+  );
+  const ports = servers.map((server) => (server.address() as { port: number }).port);
+  await Promise.all(servers.map((server) => new Promise((done) => server.close(done))));
+  return ports;
+}
+
+/** Whether something listens on this port. */
+function listening(port: string | undefined): Promise<boolean> {
+  return new Promise((done) => {
+    const server = createServer().once('error', () => done(true)).listen(Number(port), '127.0.0.1', () => server.close(() => done(false)));
+  });
+}
+
+/** Whether nothing listens on these ports any more, within 10 seconds. */
+async function stopped(...ports: (string | undefined)[]): Promise<boolean> {
+  for (let i = 0; i < 20; i++) {
+    if (!(await Promise.all(ports.map(listening))).includes(true)) return true;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
 }
 
 function fail(what: string, log?: string): void {
@@ -106,6 +136,7 @@ function selftestAdopt(): void {
   if (!read('AGENTS.md').startsWith(files['AGENTS.md']!) || !read('AGENTS.md').includes('<!-- agent-kit:begin')) fail('adopt:AGENTS.md lost its text or got no agent section');
   if (JSON.parse(read('.agent/feature_list.json'))[0]?.id !== 'F-000') fail('adopt:no F-000');
   if (!read('.agent/project.json').includes('"dev": "npm run dev"')) fail("adopt:project.json didn't pick up the dev script");
+  if (JSON.parse(read('.agent/project.json')).e2e !== '') fail('adopt:project.json should leave e2e empty');
   const left = leftovers(dir);
   if (left.length) fail(`adopt:placeholders in ${left.map((p) => relative(dir, p)).join(', ')}`);
 
@@ -301,6 +332,14 @@ try {
       if (leaked) fail(`${spec}:${other} leaked into a ${chosen} project`);
     }
 
+    // The main checkout keeps .env.example's ports (3000, 3001), which another app on this
+    // machine may hold, and e2e runs reuse whatever answers there: give it free ones.
+    const [webPort, apiPort] = await freePorts(2);
+    if (!sh('node', ['scripts/env.ts', '--force', '--web-port', String(webPort), '--port', String(apiPort)], dir, log)) {
+      fail(`${spec}:env.ts --force`, log);
+      continue;
+    }
+
     console.log(`==> ${spec}: leftover placeholders`);
     const left = leftovers(dir);
     if (left.length) fail(`${spec}:placeholders in ${left.map((p) => relative(dir, p)).join(', ')}`);
@@ -334,10 +373,22 @@ try {
     });
     await Promise.all(pushes);
 
-    // pre-push ran only the @smoke tests; this runs the rest of the suite.
-    console.log(`==> ${spec}: the e2e tests pre-push skips`);
+    // The whole suite, three times over on 4 workers, so tests that aren't safe in
+    // parallel show up. It runs against the production build init.sh --e2e started (as
+    // crew does), which pnpm e2e reuses: had it started its own, that would have failed
+    // on the ports init.sh's app holds.
+    console.log(`==> ${spec}: init.sh --e2e, then the whole e2e suite in parallel, 3 times over`);
+    const initLog = join(work, `${name}.init-e2e.log`);
+    if (!sh('./.agent/init.sh', ['--e2e'], dir, initLog)) {
+      fail(`${spec}:init.sh --e2e`, initLog);
+      continue;
+    }
     const e2eLog = join(work, `${name}.e2e.log`);
-    if (!sh('pnpm', ['e2e', '--grep-invert', '@smoke'], dir, e2eLog)) fail(`${spec}:e2e`, e2eLog);
+    if (!sh('env', ['PW_WORKERS=4', 'pnpm', 'e2e', '--repeat-each=3'], dir, e2eLog)) fail(`${spec}:e2e`, e2eLog);
+    // Stopping init.sh's app stops both its servers.
+    spawnSync('kill', [readFileSync(join(dir, '.agent/logs/e2e.pid'), 'utf8').trim()]);
+    const env = parseEnv(readFileSync(join(dir, '.env'), 'utf8'));
+    if (!(await stopped(env.WEB_PORT, env.PORT))) fail(`${spec}:init.sh --e2e's app kept running after its pid was killed`);
   }
 } finally {
   if (failed.length || process.env.KEEP === '1') console.log(`Kept ${work}`);
