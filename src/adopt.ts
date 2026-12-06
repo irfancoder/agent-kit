@@ -141,12 +141,13 @@ function scriptsOf(dir: string): Record<string, string> | undefined {
 }
 
 /** install and dev, from the lockfile and package.json. health is left to F-000. */
-function projectJson(dir: string): { install: string; dev: string; health: string } {
-  if (!existsSync(join(dir, 'package.json'))) return { install: '', dev: '', health: '' };
+function projectJson(dir: string): { install: string; dev: string; e2e: string; health: string } {
+  if (!existsSync(join(dir, 'package.json'))) return { install: '', dev: '', e2e: '', health: '' };
   const { pm, install } = packageManager(dir);
   const scripts = scriptsOf(dir);
   if (!scripts) warn("package.json isn't valid JSON; leaving the dev command to F-000");
-  return { install, dev: scripts?.dev ? `${pm} run dev` : '', health: '' };
+  // e2e stays empty: init.sh --e2e then starts dev.
+  return { install, dev: scripts?.dev ? `${pm} run dev` : '', e2e: '', health: '' };
 }
 
 /**

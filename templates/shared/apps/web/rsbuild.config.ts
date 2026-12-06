@@ -26,6 +26,9 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: webPort,
+    // Stop if .env's port is taken, rather than move to the next one: init.sh and the e2e
+    // tests look for the app on that port.
+    strictPort: true,
     // The web app calls /api/*; the dev and preview servers forward it to the api.
     proxy: { '/api': { target: apiUrl, pathRewrite: { '^/api': '' } } },
   },

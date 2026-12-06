@@ -212,7 +212,9 @@ whatever is already running. The commands come from `.agent/project.json`: `inst
 then), with `${VAR}` and `${VAR:-default}` filled in from `.env`. An optional `seed` is
 a command that fills a fresh database with demo data while the app is running, with
 `.env` loaded; init.sh doesn't run it, but homenix's `crew preview` does, once, so the
-owner's preview of the app isn't empty. Then open:
+owner's preview of the app isn't empty. An optional `e2e` is a command that serves the
+production build on `.env`'s ports, the app the e2e tests run against;
+`./.agent/init.sh --e2e` starts it instead of `dev` (or `dev`, when there's none). Then open:
 
 - the web app: http://127.0.0.1:3000
 - the api's docs: http://127.0.0.1:3001/docs (Scalar), from `/openapi.json`
@@ -220,13 +222,13 @@ owner's preview of the app isn't empty. Then open:
 To stop the dev servers: `kill $(cat .agent/logs/dev.pid)`.
 
 `node-sqlite` keeps its database in a file (`DATABASE_PATH` in `.env`) and needs nothing
-running; e2e runs use a fresh file in a temp dir. agent-kit never starts a Postgres: the
+running. e2e runs use the checkout's own database, the one in `.env`. agent-kit never starts a Postgres: the
 Postgres variants use the one server homenix provisions, and agent-kit owns their
 databases on it. Their URL is in `.env`: `DATABASE_URL` for `node-postgres`,
 `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` for `--db hyperdrive`, where
 Wrangler requires a password in the URL. `apps/api/scripts/pg-db.ts` manages them: the
-dev script runs it to create the database if it's missing, e2e runs use it to drop and
-recreate `<database>_e2e`, and `pg-db.ts --drop` deletes both.
+dev script and the e2e `serve.sh` run it to create the database if it's missing, and
+`pg-db.ts --drop` deletes it (with the `<database>_e2e` copy older e2e runs made).
 
 Ports are set in `.env` (`WEB_PORT`, `PORT`). Change them there if 3000 or 3001 are
 taken, and keep `API_URL` in step.
@@ -308,7 +310,7 @@ Run these in the project:
 | `pnpm dev` | Web on :3000 and api on :3001 (`init.sh` runs this for you) |
 | `pnpm test` | Unit tests (Rstest) |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format` | Types, Oxlint, oxfmt (writes) |
-| `pnpm e2e` | All e2e tests (Playwright). Starts its own database, api and web |
+| `pnpm e2e` | All e2e tests (Playwright), on 4 workers in parallel (`PW_WORKERS` changes it). Uses the app already running on `.env`'s ports, or builds the web app and starts it with the api (`packages/e2e/scripts/serve.sh`), then stops it |
 | `pnpm e2e:smoke` | Only the `@smoke` tests, which pre-push runs (then the branch's changed e2e tests) |
 | `pnpm build` | Production build |
 | `pnpm exec lefthook run pre-commit --all-files` | Run a hook by hand |
@@ -402,8 +404,8 @@ to add a component.
   - typed `t()` in English and Bahasa Melayu.
 - **`apps/api`:** the variant's api, validated against `packages/contracts` (Valibot),
   which also generates the OpenAPI document.
-- **`packages/e2e`:** Playwright e2e tests, which start their own database, api and web;
-  the `@smoke` ones, and the ones the branch changed, run on every push that changes code.
+- **`packages/e2e`:** Playwright e2e tests, run in parallel against the checkout's
+  running app, or a production build they start on its ports; the `@smoke` ones, and the ones the branch changed, run on every push that changes code.
 - **Checks:** Oxlint, oxfmt, Rstest and lefthook.
 - **Guides for agents:** `AGENTS.md`, the `.agent/` coordination files, `.agent/DESIGN.md`
   (the design review and the design ticket's steps, with impeccable) and
@@ -417,8 +419,7 @@ to add a component.
   are a port already in use (change it in `.env`) or a database URL in `.env` that
   doesn't reach a running Postgres.
 - **dev or e2e fails with `permission denied to create database`:** the role in the
-  database URL needs `CREATEDB`: each checkout's database is created on first use, and
-  each e2e run recreates `<database>_e2e`.
+  database URL needs `CREATEDB`: each checkout's database is created on first use.
 - **pnpm refuses a version as too new:** pnpm 12 won't install anything published in the
   last 24 hours. Pin the release before it in the catalog.
 - **e2e fails with `Executable doesn't exist`:** install the browser for this project's
@@ -436,8 +437,8 @@ The kit itself:
 | `src/`, `dist/agent-kit.mjs` | The CLI's TypeScript source, and its bundle. `dist/` is committed: `pnpm dlx` runs it without a build step |
 | `package.json` | The CLI's name, `bin`, version (stamped into each scaffold commit) and the files it ships (`dist`, `templates`) |
 | `templates/shared/` | Files every variant gets. `_gitignore` becomes `.gitignore`, since packing drops `.gitignore` files |
-| `templates/node/base/` and `db-*/` | The Fastify api and e2e serve script, plus the files for each database (`node-postgres`, `node-sqlite`) |
-| `templates/hono-cloudflare/base/` and `db-*/` | The Hono api, plus the files for each database |
+| `templates/node/base/` and `db-*/` | The Fastify api and how the e2e app starts it (`packages/e2e/scripts/api.sh`), plus the files for each database (`node-postgres`, `node-sqlite`) |
+| `templates/hono-cloudflare/base/` and `db-*/` | The Hono api and how the e2e app starts it (`packages/e2e/scripts/api.sh`), plus the files for each database |
 | `templates/postgres/` | Files every Postgres variant shares (`pg-db.ts`, which creates each checkout's database) |
 | `templates/ui/base-ui/`, `templates/ui/ui-sdk/` | Each component library's `ui.json` (its packages, catalog versions and Renovate rule, merged in by the CLI), `global.css`, `components/ui` wrappers and `.agent/COMPONENTS.md` |
 | `SKILL.md` | The agent-kit skill: asks for the brief and choices, then runs the CLI |
@@ -461,7 +462,8 @@ To change the template or the CLI:
    `DATABASE_URL` set to a Postgres you run (not needed for `node-sqlite` or
    `hono-cloudflare:d1` alone). It builds the CLI
    (and fails if the committed `dist/` is out of date), scaffolds each variant, runs
-   the hooks and the whole e2e suite, and fails on any leftover placeholder. It must
+   the hooks, then the whole e2e suite three times over on 4 workers against the app
+   `init.sh --e2e` starts, and fails on any leftover placeholder. It must
    pass before an update is merged. `KEEP=1 pnpm test` keeps the scaffolded projects so
    you can look at them.
 3. Commit `dist/` with the change.
