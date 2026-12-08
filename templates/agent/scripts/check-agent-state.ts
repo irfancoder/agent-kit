@@ -1,7 +1,8 @@
 // Checks the .agent/ coordination files: feature_list.json against
 // feature_list.schema.json's rules, each feature's review state in .agent/state/<id>.json,
-// STATUS against its allowed values, and that the append-only logs end in a newline
-// (.agent/.gitattributes merges them line by line).
+// STATUS against its allowed values, that the append-only logs end in a newline
+// (.agent/.gitattributes merges them line by line), and the product layer's shape
+// (.agent/product/, written with the product-translate skill).
 // Runs in the pre-commit hook: node scripts/check-agent-state.ts
 // Plain Node, no dependencies, so it runs in any repo that adopted the agent-kit layout.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -9,6 +10,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 const STATUSES = ['RUNNING', 'DONE', 'BLOCKED'];
 const KINDS = ['feature', 'design-polish'];
 const ID = /^F-\d{3,}$/;
+/** A product feature's id: .agent/product/features/<id>.yaml. */
+const PRODUCT_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 const isText = (v: unknown) => typeof v === 'string' && v.length > 0;
 const isCount = (v: unknown, min: number) => Number.isInteger(v) && (v as number) >= min;
@@ -23,12 +26,13 @@ const FIELDS: Record<string, [(v: unknown) => boolean, string]> = {
   depends_on: [(v) => Array.isArray(v) && v.every((d) => typeof d === 'string' && ID.test(d)), 'must be a list of ids like F-012'],
   parallel_ok: [isBool, 'must be true or false'],
   touches: [(v) => Array.isArray(v) && v.every(isText), 'must be a list of non-empty path prefixes'],
+  product: [(v) => Array.isArray(v) && v.every((p) => typeof p === 'string' && PRODUCT_ID.test(p)), 'must be a list of product feature ids like order-preview'],
   priority: [(v) => isCount(v, 1), 'must be a whole number, 1 or more'],
   kind: [(v) => KINDS.includes(v as string), `must be ${KINDS.join(' or ')}`],
 };
 
 /** Fields an item may leave out. */
-const OPTIONAL = new Set(['touches']);
+const OPTIONAL = new Set(['touches', 'product']);
 
 /** .agent/state/<id>.json: a feature's review state. A feature with no file hasn't passed and has no attempts. */
 const STATE: Record<string, [(v: unknown) => boolean, string]> = {
@@ -116,6 +120,75 @@ for (const log of ['PROGRESS.md', 'DECISIONS.md']) {
     if (text && !text.endsWith('\n')) problems.push(`${log}: must end with a newline`);
   }
 }
+
+/**
+ * A top-level YAML key's value: its text, or a list (flow `[a, b]` or block `- a` lines).
+ * Only what the product layer's files use; whether a file parses is the skill's own check.
+ */
+function yamlKey(text: string, key: string): string | string[] | undefined {
+  const lines = text.split('\n');
+  const at = lines.findIndex((l) => l.startsWith(`${key}:`));
+  if (at < 0) return undefined;
+  const value = lines[at].slice(key.length + 1).replace(/\s+#.*$/, '').trim();
+  const items = (s: string) => s.split(',').map((i) => i.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+  if (value.startsWith('[')) return items(value.replace(/^\[|\]$/g, ''));
+  if (value) return value;
+  const block: string[] = [];
+  for (const l of lines.slice(at + 1)) {
+    const m = /^\s+- (.*)$/.exec(l);
+    if (!m) break;
+    block.push(m[1].trim());
+  }
+  return block;
+}
+
+/** Words that belong to how it's built, not what it does: warned about, not failed (a business term can match). */
+const JARGON = /\b(api|apis|endpoints?|components?|hooks?|functions?|class(es)?|tables?|columns?|quer(y|ies)|schemas?|props|state management|env|null|boolean|http|json)\b|\S+\.(tsx?|jsx?|php)\b|\bsrc\//i;
+const MAINTENANCE = '# ---- maintenance fields';
+
+/** .agent/product/: each feature file's id, required fields and references. Prints jargon as warnings. */
+function checkProduct(): string[] {
+  const dir = '.agent/product';
+  if (!existsSync(`${dir}/features`)) return [];
+  const out: string[] = [];
+  const roles = existsSync(`${dir}/roles.yaml`)
+    ? new Set([...readFileSync(`${dir}/roles.yaml`, 'utf8').matchAll(/^\s*-?\s*id:\s*['"]?([\w-]+)/gm)].map((m) => m[1]))
+    : new Set<string>();
+  const files = readdirSync(`${dir}/features`).filter((f) => f !== '.gitkeep');
+  const ids = new Set(files.map((f) => f.replace(/\.yaml$/, '')));
+  for (const file of files) {
+    const where = `product/features/${file}`;
+    const id = file.replace(/\.yaml$/, '');
+    if (!file.endsWith('.yaml') || !PRODUCT_ID.test(id)) {
+      out.push(`${where}: must be named <id>.yaml, like order-preview.yaml`);
+      continue;
+    }
+    const text = readFileSync(`${dir}/features/${file}`, 'utf8');
+    if (yamlKey(text, 'id') !== id) out.push(`${where}: id must be ${id}, the file's name`);
+    for (const key of ['name', 'summary', 'verified']) if (yamlKey(text, key) === undefined) out.push(`${where}: ${key} is missing`);
+    const verified = yamlKey(text, 'verified');
+    if (verified !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(verified))) out.push(`${where}: verified must be a date, like 2026-12-08`);
+    const status = yamlKey(text, 'status');
+    if (status !== undefined && status !== 'removed') out.push(`${where}: status is only ever removed (leave it out for a live feature)`);
+    if (status === 'removed' && yamlKey(text, 'removed') === undefined) out.push(`${where}: a removed feature needs its removed date`);
+    const list = (key: string) => {
+      const v = yamlKey(text, key);
+      return Array.isArray(v) ? v : [];
+    };
+    for (const r of list('roles')) if (!roles.has(r)) out.push(`${where}: role ${r} isn't in roles.yaml`);
+    for (const d of list('depends_on')) if (!ids.has(d)) out.push(`${where}: depends on unknown feature ${d}`);
+    text
+      .split(MAINTENANCE)[0]
+      .split('\n')
+      .forEach((line, i) => {
+        const hit = JARGON.exec(line.replace(/\s+#.*$/, ''));
+        if (hit) console.warn(`warning: ${where}:${i + 1}: "${hit[0]}" reads as implementation; describe the behaviour (product-translate's writing rules)`);
+      });
+  }
+  return out;
+}
+
+problems.push(...checkProduct());
 
 if (problems.length) {
   console.error(`.agent/ check failed:\n${problems.map((p) => `  - ${p}`).join('\n')}`);

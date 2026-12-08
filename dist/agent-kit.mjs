@@ -626,7 +626,8 @@ var UPGRADE_USAGE = `agent-kit upgrade [dir] [options]
 
 Brings a project that an older agent-kit scaffolded or adopted up to this version's
 .agent/ layout. It replaces agent-kit's own files (scripts/check-agent-state.ts,
-.agent/feature_list.schema.json, .agent/.gitattributes) and moves each feature's review
+.agent/feature_list.schema.json, .agent/.gitattributes, the product-translate skill), adds
+the product layer's starting files (.agent/product/) and moves each feature's review
 state (passes, attempts) out of feature_list.json into .agent/state/<id>.json. It commits
 on the branch agent-kit/upgrade, never on the default branch.
 
@@ -641,7 +642,13 @@ var MARKER = "<!-- agent-kit:begin";
 var SCAFFOLDED = "Scaffolded by agent-kit";
 var AGENT_LAYER = join3(KIT_DIR, "templates/agent");
 var ADOPT_LAYER = join3(KIT_DIR, "templates/adopt");
-var KIT_OWNED = ["scripts/check-agent-state.ts", ".agent/feature_list.schema.json", ".agent/.gitattributes"];
+var KIT_OWNED = [
+  "scripts/check-agent-state.ts",
+  ".agent/feature_list.schema.json",
+  ".agent/.gitattributes",
+  ".claude/skills/product-translate/SKILL.md"
+];
+var PRODUCT_STARTER = [".agent/product/roles.yaml", ".agent/product/glossary.yaml", ".agent/product/features/.gitkeep"];
 var KIT_OWNED_SCAFFOLDED = ["packages/e2e/scripts/pre-push.ts"];
 var SHARED_LAYER = join3(KIT_DIR, "templates/shared");
 var HOOK_BLOCKS = [
@@ -654,6 +661,7 @@ var HOOK_BLOCKS = [
 ];
 var TOOL_LINE = "The tool that runs the agents";
 var stateNote = () => /^Each feature's review state.*\n\n/m.exec(readFileSync4(join3(ADOPT_LAYER, "AGENTS.section.md"), "utf8"))[0];
+var productNote = () => /^`product\/` is the product layer.*\n\n/m.exec(readFileSync4(join3(ADOPT_LAYER, "AGENTS.section.md"), "utf8"))[0];
 var git = (dir, ...args) => output("git", ["-C", dir, ...args]);
 var read = (a, path) => readFileSync4(join3(a.dir, path), "utf8");
 function write(a, path, text2) {
@@ -833,6 +841,7 @@ function refresh(a, layer, path) {
 }
 function upgradeFiles(a) {
   for (const path of KIT_OWNED) refresh(a, AGENT_LAYER, path);
+  if (!existsSync3(join3(a.dir, ".agent/product"))) for (const path of PRODUCT_STARTER) add(a, path, { from: join3(AGENT_LAYER, path) });
   upgradeHooks(a);
   const list2 = JSON.parse(read(a, ".agent/feature_list.json"));
   let moved = false;
@@ -851,16 +860,21 @@ function upgradeFiles(a) {
     const text2 = existsSync3(join3(a.dir, log)) ? read(a, log) : "";
     if (text2 && !text2.endsWith("\n")) append(a, log, "");
   }
-  const agents = existsSync3(join3(a.dir, "AGENTS.md")) ? read(a, "AGENTS.md") : "";
-  if (agents && !agents.includes("state/<id>.json")) {
-    if (agents.includes(TOOL_LINE)) write(a, "AGENTS.md", agents.replace(TOOL_LINE, `${stateNote()}${TOOL_LINE}`));
-    else warn("AGENTS.md has no agent-kit section to note .agent/state/ in; add a line about it yourself");
+  const notes = [
+    ["state/<id>.json", stateNote, ".agent/state/"],
+    ["product-translate", productNote, ".agent/product/"]
+  ];
+  for (const [has, note, what] of notes) {
+    const agents = existsSync3(join3(a.dir, "AGENTS.md")) ? read(a, "AGENTS.md") : "";
+    if (!agents || agents.includes(has)) continue;
+    if (agents.includes(TOOL_LINE)) write(a, "AGENTS.md", agents.replace(TOOL_LINE, `${note()}${TOOL_LINE}`));
+    else warn(`AGENTS.md has no agent-kit section to note ${what} in; add a line about it yourself`);
   }
   const decisions = existsSync3(join3(a.dir, ".agent/DECISIONS.md")) ? read(a, ".agent/DECISIONS.md") : "";
   const logged = `upgraded the agent-kit layout (agent-kit ${KIT_VERSION})`;
   if (a.changed.size && !decisions.includes(logged)) {
     const bullet = /^- /.test(decisions.trimEnd().split("\n").at(-1) ?? "") ? "- " : "";
-    append(a, ".agent/DECISIONS.md", `${bullet}${today()} \u2014 ${logged}: review state in .agent/state/, the logs merge line by line \u2014 so PRs stop conflicting in feature_list.json and the logs
+    append(a, ".agent/DECISIONS.md", `${bullet}${today()} \u2014 ${logged}: review state in .agent/state/, the logs merge line by line, the product layer in .agent/product/ \u2014 so PRs stop conflicting in feature_list.json and the logs, and the product can be read without the code
 `);
     append(a, ".agent/PROGRESS.md", `${today()} | lead | upgrade | upgraded the agent-kit layout via agent-kit ${KIT_VERSION} | carry on
 `);
@@ -895,7 +909,8 @@ function upgradeBody(a, added) {
 
 - Each feature's review state (\`passes\`, \`attempts\`) moves out of \`feature_list.json\` into \`.agent/state/<id>.json\`, which only the Reviewer writes. A feature with no file hasn't passed and has no attempts.
 - \`.agent/.gitattributes\` merges \`PROGRESS.md\` and \`DECISIONS.md\` line by line (\`merge=union\`), so two PRs that both append never conflict there on a local rebase.
-- agent-kit's own files (\`scripts/check-agent-state.ts\`, \`.agent/feature_list.schema.json\`) are this version's.
+- agent-kit's own files (\`scripts/check-agent-state.ts\`, \`.agent/feature_list.schema.json\`, the \`product-translate\` skill) are this version's.
+- \`.agent/product/\` is the product layer: what the app does now, in plain language. It starts empty (or keeps what the project has); the \`product-translate\` skill fills it, and each PR that changes what users see keeps it current.
 
 ## Changed
 ${added.map((p) => `- \`${p}\``).join("\n")}

@@ -133,6 +133,8 @@ function selftestAdopt(): void {
   const read = (file: string) => readFileSync(join(dir, file), 'utf8');
   if (!sh('node', ['scripts/check-agent-state.ts'], dir, log)) fail('adopt:.agent/ check', log);
   if (!read('lefthook.yml').includes('run: node scripts/check-agent-state.ts')) fail("adopt:the .agent/ check isn't in lefthook's pre-commit");
+  if (!existsSync(join(dir, '.claude/skills/product-translate/SKILL.md')) || !existsSync(join(dir, '.agent/product/glossary.yaml')))
+    fail('adopt:no product-translate skill or product layer');
   if (!read('AGENTS.md').startsWith(files['AGENTS.md']!) || !read('AGENTS.md').includes('<!-- agent-kit:begin')) fail('adopt:AGENTS.md lost its text or got no agent section');
   if (JSON.parse(read('.agent/feature_list.json'))[0]?.id !== 'F-000') fail('adopt:no F-000');
   if (!read('.agent/project.json').includes('"dev": "npm run dev"')) fail("adopt:project.json didn't pick up the dev script");
@@ -200,7 +202,9 @@ function selftestUpgrade(): void {
   const log = join(work, 'upgrade.log');
   const item = (id: string, passes: boolean, attempts: number) =>
     ({ id, category: 'core', description: `Feature ${id}`, steps: ['It works'], passes, attempts, depends_on: [], parallel_ok: true, priority: 1, kind: 'feature' });
-  const agents = readFileSync(join(KIT_DIR, 'templates/adopt/AGENTS.section.md'), 'utf8').replace(/^Each feature's review state.*\n\n/m, '');
+  const agents = readFileSync(join(KIT_DIR, 'templates/adopt/AGENTS.section.md'), 'utf8')
+    .replace(/^Each feature's review state.*\n\n/m, '')
+    .replace(/^`product\/` is the product layer.*\n\n/m, '');
   const files: Record<string, string> = {
     'AGENTS.md': `# Old Layout\n\n${agents}`,
     '.agent/feature_list.json': `${JSON.stringify([item('F-001', true, 1), item('F-002', false, 2), item('F-003', false, 0)], null, 2)}\n`,
@@ -235,6 +239,9 @@ function selftestUpgrade(): void {
   if (existsSync(join(dir, '.agent/state/F-003.json'))) fail('upgrade:a state file for F-003, which has neither');
   if (!read('.agent/PROGRESS.md').endsWith('\n')) fail("upgrade:PROGRESS.md still doesn't end with a newline");
   if (!read('AGENTS.md').includes('state/<id>.json')) fail("upgrade:AGENTS.md doesn't mention .agent/state/");
+  if (!read('AGENTS.md').includes('product-translate')) fail("upgrade:AGENTS.md doesn't mention .agent/product/");
+  if (!existsSync(join(dir, '.claude/skills/product-translate/SKILL.md'))) fail('upgrade:no product-translate skill');
+  if (read('.agent/product/roles.yaml') !== '[]\n' || !existsSync(join(dir, '.agent/product/features'))) fail("upgrade:no product layer starting files");
   const hooks = read('lefthook.yml');
   if (hooks.split('exclude: [".agent/**"]').length !== 4 || !hooks.includes('run: node packages/e2e/scripts/pre-push.ts') || hooks.includes('e2e-smoke'))
     fail("upgrade:lefthook.yml isn't this version's hooks", log);
