@@ -147,6 +147,13 @@ function selftestAdopt(): void {
   const before = head();
   if (!adopt() || head() !== before) fail('adopt:a second run changed the repo', log);
 
+  // A fresh checkout lacks whatever the repo ignores: adopt adds it again, but logs once.
+  rmSync(join(dir, '.claude/skills/product-translate'), { recursive: true });
+  if (!adopt()) fail('adopt:a run that adds a missing file again', log);
+  const count = (file: string, text: string) => read(file).split(text).length - 1;
+  if (count('.agent/DECISIONS.md', 'adopted the agent-kit layout') !== 1 || count('.agent/PROGRESS.md', '| adopt |') !== 1)
+    fail('adopt:a rerun logged the adoption twice');
+
   // A worktree gets its own ports, local URLs and database, from whatever .env.example declares.
   const tree = join(work, 'existing-app-wt', 'feat-F-001');
   if (!sh('git', ['worktree', 'add', '-q', '-b', 'feat/F-001', tree], dir, log) || !sh('node', ['scripts/env.ts'], dir, log) || !sh('node', ['scripts/env.ts'], tree, log))

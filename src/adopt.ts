@@ -255,8 +255,12 @@ function addFiles(a: Adoption): void {
     writeFileSync(join(a.dir, '.agent/BRIEF.md'), briefFile(a.brief));
     a.changed.add('.agent/BRIEF.md');
   }
-  if (a.changed.size) {
-    append(a, '.agent/DECISIONS.md', `${today()} — adopted the agent-kit layout (agent-kit ${KIT_VERSION}) — so an agent team can work on this repo\n`);
+  // Once per version: a rerun from a fresh checkout adds again whatever the repo ignores
+  // (a .gitignore'd .claude/, say), and that alone isn't a new adoption.
+  const logged = `adopted the agent-kit layout (agent-kit ${KIT_VERSION})`;
+  const decisions = existsSync(join(a.dir, '.agent/DECISIONS.md')) ? read(a, '.agent/DECISIONS.md') : '';
+  if (a.changed.size && !decisions.includes(logged)) {
+    append(a, '.agent/DECISIONS.md', `${today()} — ${logged} — so an agent team can work on this repo\n`);
     append(
       a,
       '.agent/PROGRESS.md',

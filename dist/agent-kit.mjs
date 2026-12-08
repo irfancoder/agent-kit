@@ -815,8 +815,10 @@ ${section}`);
     writeFileSync(join3(a.dir, ".agent/BRIEF.md"), briefFile(a.brief));
     a.changed.add(".agent/BRIEF.md");
   }
-  if (a.changed.size) {
-    append(a, ".agent/DECISIONS.md", `${today()} \u2014 adopted the agent-kit layout (agent-kit ${KIT_VERSION}) \u2014 so an agent team can work on this repo
+  const logged = `adopted the agent-kit layout (agent-kit ${KIT_VERSION})`;
+  const decisions = existsSync3(join3(a.dir, ".agent/DECISIONS.md")) ? read(a, ".agent/DECISIONS.md") : "";
+  if (a.changed.size && !decisions.includes(logged)) {
+    append(a, ".agent/DECISIONS.md", `${today()} \u2014 ${logged} \u2014 so an agent team can work on this repo
 `);
     append(
       a,
