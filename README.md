@@ -185,9 +185,11 @@ that an older agent-kit scaffolded or adopted up to this layout:
 - each feature's `passes` and `attempts` move to `.agent/state/<id>.json` (only for a
   feature that has passed or has attempts; no file means neither);
 - `.agent/.gitattributes` merges `PROGRESS.md` and `DECISIONS.md` line by line;
-- agent-kit's own files, `scripts/check-agent-state.ts` and
-  `.agent/feature_list.schema.json`, are replaced with this version's;
-- `AGENTS.md` gets a line about `.agent/state/`.
+- agent-kit's own files, `scripts/check-agent-state.ts`,
+  `.agent/feature_list.schema.json` and the `product-translate` skill, are replaced with
+  this version's;
+- `.agent/product/` gets its starting files, unless the project has one already;
+- `AGENTS.md` gets a line about `.agent/state/` and one about `.agent/product/`.
 
 Unlike `adopt`, it replaces those files. It commits on the branch `agent-kit/upgrade`;
 `--pr` pushes it and opens a pull request. Merge it before the crew's next start: crew
@@ -270,7 +272,8 @@ In short:
 
 1. **Brief.** The Lead pastes your brief, word for word, into `.agent/BRIEF.md`.
 2. **Plan.** The Planner writes `.agent/GOAL.md` (then frozen), `.agent/SPEC.md` and
-   `.agent/feature_list.json`: one entry per feature, each with user-level test steps.
+   `.agent/feature_list.json`: one entry per feature, each with user-level test steps,
+   and the product features (`product`) it adds or changes.
    `pnpm check:agent` (also run by the pre-commit hook) validates the list against its
    schema.
 3. **Design first.** The Planner's first ticket gives the app its look with the
@@ -278,7 +281,7 @@ In short:
    `apps/web/DESIGN.md`.
 4. **Build.** The Builder works on one feature per short-lived branch (`feat/F-012`) and
    opens a PR. A change to the api starts in `packages/contracts`, and each feature gets an
-   e2e test.
+   e2e test. The same PR updates the product layer (below) for what it changed.
 5. **Review.** The Reviewer checks the PR against the feature's steps,
    the design review in `.agent/DESIGN.md` and
    `.agent/SECURITY_CHECKLIST.md`. Only the Reviewer writes a feature's review state,
@@ -288,6 +291,16 @@ In short:
    Every PR appends to those two logs, so `.agent/.gitattributes` merges them line by
    line (`merge=union`): a local rebase keeps both sides' lines instead of stopping on a
    conflict. GitHub's own merge ignores it, so a PR that conflicts there is rebased locally.
+
+**The product layer.** `.agent/product/` says what the app does now, in plain language: a
+file per feature (what users see and can do, its rules and limits), who uses it
+(`roles.yaml`) and the business's terms (`glossary.yaml`). It's for anyone who needs the
+product without the code: you, a client, or a PM agent writing tickets. The
+`product-translate` skill, which every project carries in `.claude/skills/`, holds its
+format and rules, and its modes: bootstrap an existing app, update it in a PR, check it
+for drift, record an answered question, and consult it (for a PM agent: answer and write
+tickets from it, and read code only as a last resort). A new project's starts empty and
+grows a feature at a time; for an adopted app, the Lead bootstraps it with you at kickoff.
 
 The hooks are the guard rails, and nobody skips them (`--no-verify` is against the rules):
 

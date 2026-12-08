@@ -62,6 +62,8 @@ API docs: http://127.0.0.1:3001/docs (Scalar) and `/openapi.json`.
 
 Each feature's review state, `passes` and `attempts`, is in `state/<id>.json`, which only the Reviewer writes; a feature with no file hasn't passed and has no attempts. `PROGRESS.md` and `DECISIONS.md` merge line by line (`.gitattributes`), so two PRs that both append never conflict there.
 
+`product/` is the product layer: what the app does now, in plain language, for people who don't read code. One file per feature (`features/<id>.yaml`), plus `roles.yaml` and `glossary.yaml`; the `product-translate` skill (`.claude/skills/product-translate/`) holds the format and the writing rules. A change to what users see or can do updates it in the same PR, and a feature list item's `product` names the files it changes. For how the product behaves, read it first, and the code only when it can't answer.
+
 The tool that runs the agents (`crew` or `team` on homenix) brings its own commands for these files. Without one, read and edit them by hand, following the rules above.
 
 ## Rules for agents
