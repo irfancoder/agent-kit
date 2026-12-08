@@ -129,7 +129,7 @@ function yamlKey(text: string, key: string): string | string[] | undefined {
   const lines = text.split('\n');
   const at = lines.findIndex((l) => l.startsWith(`${key}:`));
   if (at < 0) return undefined;
-  const value = lines[at].slice(key.length + 1).replace(/\s+#.*$/, '').trim();
+  const value = (lines[at] ?? '').slice(key.length + 1).replace(/\s+#.*$/, '').trim();
   const items = (s: string) => s.split(',').map((i) => i.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
   if (value.startsWith('[')) return items(value.replace(/^\[|\]$/g, ''));
   if (value) return value;
@@ -137,7 +137,7 @@ function yamlKey(text: string, key: string): string | string[] | undefined {
   for (const l of lines.slice(at + 1)) {
     const m = /^\s+- (.*)$/.exec(l);
     if (!m) break;
-    block.push(m[1].trim());
+    block.push((m[1] ?? '').trim());
   }
   return block;
 }
@@ -152,7 +152,7 @@ function checkProduct(): string[] {
   if (!existsSync(`${dir}/features`)) return [];
   const out: string[] = [];
   const roles = existsSync(`${dir}/roles.yaml`)
-    ? new Set([...readFileSync(`${dir}/roles.yaml`, 'utf8').matchAll(/^\s*-?\s*id:\s*['"]?([\w-]+)/gm)].map((m) => m[1]))
+    ? new Set([...readFileSync(`${dir}/roles.yaml`, 'utf8').matchAll(/^\s*-?\s*id:\s*['"]?([\w-]+)/gm)].map((m) => m[1] ?? ''))
     : new Set<string>();
   const files = readdirSync(`${dir}/features`).filter((f) => f !== '.gitkeep');
   const ids = new Set(files.map((f) => f.replace(/\.yaml$/, '')));
@@ -177,8 +177,7 @@ function checkProduct(): string[] {
     };
     for (const r of list('roles')) if (!roles.has(r)) out.push(`${where}: role ${r} isn't in roles.yaml`);
     for (const d of list('depends_on')) if (!ids.has(d)) out.push(`${where}: depends on unknown feature ${d}`);
-    text
-      .split(MAINTENANCE)[0]
+    (text.split(MAINTENANCE)[0] ?? '')
       .split('\n')
       .forEach((line, i) => {
         const hit = JARGON.exec(line.replace(/\s+#.*$/, ''));
